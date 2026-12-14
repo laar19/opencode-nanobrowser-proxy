@@ -1,5 +1,6 @@
 import logging
 import re
+import secrets
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator, Callable, Optional
 from urllib.parse import urlsplit
@@ -13,10 +14,12 @@ from starlette.datastructures import MutableHeaders
 from . import __version__
 from .config import (
     Settings,
+    default_config_path,
     load_settings,
     mask_api_key_for_ui,
     mask_key,
     overridden_fields,
+    write_config_file,
 )
 from .session_manager import SessionManager
 
@@ -182,6 +185,23 @@ def create_app(
     # NoStoreAPI es el más externo para cubrir también los rechazos de la guarda.
     app.add_middleware(NoStoreAPI)
 
+    def config_payload(current: Settings):
+        return {
+            "api_key": mask_api_key_for_ui(current.api_key),
+            "token_enabled": bool(current.proxy_token),
+            "host": current.host,
+            "port": current.port,
+            "default_model": current.default_model,
+            "overridden_by_env": overridden_fields(),
+        }
+
+    def config_error(status: int, message: str, field=None):
+        return JSONResponse(
+            status_code=status,
+            content={"ok": False, "error": message, "field": field},
+            headers={"Cache-Control": "no-store"},
+        )
+
     def get_auth_token(request: Request) -> str:
         """Devuelve la API key a usar upstream.
 
@@ -214,18 +234,92 @@ def create_app(
 
     @app.get("/api/config")
     async def get_api_config():
-        current = app.state.settings
         return JSONResponse(
-            content={
-                "api_key": mask_api_key_for_ui(current.api_key),
-                "token_enabled": bool(current.proxy_token),
-                "host": current.host,
-                "port": current.port,
-                "default_model": current.default_model,
-                "overridden_by_env": overridden_fields(),
-            },
+            content=config_payload(app.state.settings),
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.post("/api/config")
+    async def update_api_config(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            return config_error(422, "JSON inválido", None)
+        if not isinstance(body, dict):
+            return config_error(422, "El cuerpo debe ser un objeto JSON", None)
+
+        allowed = {"api_key", "port", "token_enabled"}
+        unknown = sorted(set(body) - allowed)
+        if unknown:
+            return config_error(
+                422, f"Campo desconocido: {unknown[0]}", unknown[0]
+            )
+
+        current = app.state.settings
+        updates = {}
+        restart_required = False
+        new_token = None
+
+        if "api_key" in body:
+            value = body["api_key"]
+            if not isinstance(value, str):
+                return config_error(422, "La API key debe ser texto", "api_key")
+            value = value.strip()
+            if not re.fullmatch(r"oc_sk_[A-Za-z0-9_-]{8,200}", value):
+                return config_error(
+                    422,
+                    "La API key debe empezar por 'oc_sk_' y no contener espacios, "
+                    "saltos de línea, '=' ni comillas",
+                    "api_key",
+                )
+            updates["OPENCODE_API_KEY"] = value
+
+        if "port" in body:
+            value = body["port"]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not 1024 <= value <= 65535
+            ):
+                return config_error(
+                    422,
+                    "El puerto debe ser un entero entre 1024 y 65535",
+                    "port",
+                )
+            if value != current.port:
+                restart_required = True
+            updates["PROXY_PORT"] = str(value)
+
+        if "token_enabled" in body:
+            value = body["token_enabled"]
+            if not isinstance(value, bool):
+                return config_error(
+                    422, "token_enabled debe ser booleano", "token_enabled"
+                )
+            if value != bool(current.proxy_token):
+                restart_required = True
+            if value and not current.proxy_token:
+                new_token = "ocnb_" + secrets.token_urlsafe(24)
+                updates["PROXY_TOKEN"] = new_token
+            elif not value and current.proxy_token:
+                updates["PROXY_TOKEN"] = ""
+
+        path = current.config_path or default_config_path()
+        try:
+            write_config_file(path, updates)
+        except OSError:
+            logger.error("No se pudo guardar la configuración")
+            return config_error(500, "No se pudo guardar la configuración", None)
+
+        new_settings = load_settings(path)
+        payload = {
+            "ok": True,
+            "restart_required": restart_required,
+            "config": config_payload(new_settings),
+        }
+        if new_token is not None:
+            payload["token"] = new_token
+        return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/v1/models")
     @app.get("/models")

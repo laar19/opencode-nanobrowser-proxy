@@ -11,6 +11,7 @@ Orden de prioridad (de mayor a menor):
 
 import os
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -122,10 +123,15 @@ def load_settings(config_path: Optional[Path] = None) -> Settings:
 
 
 def write_config_file(path: Path, updates: Dict[str, str]) -> None:
-    """Guarda (fusionando) claves en el archivo de configuración, con permisos 600."""
-    current = read_config_file(path)
+    """Guarda (fusionando) claves de forma atómica, con permisos 600.
+
+    Si ``path`` es un symlink se escribe en su destino. El temporal se crea en el
+    mismo directorio para que ``os.replace`` sea atómico.
+    """
+    target = Path(os.path.realpath(str(path)))
+    current = read_config_file(target)
     current.update({k: v for k, v in updates.items() if v is not None})
-    path.parent.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     ordered = [k for k in CONFIG_KEYS if k in current] + [
         k for k in current if k not in CONFIG_KEYS
@@ -137,15 +143,35 @@ def write_config_file(path: Path, updates: Dict[str, str]) -> None:
             continue
         lines.append(f"{key}={value}\n")
 
-    # Crear el archivo ya con permisos restringidos: contiene la API key.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    fd = os.open(str(path), flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.writelines(lines)
+    fd = -1
+    tmp_name = None
     try:
-        os.chmod(str(path), 0o600)
-    except OSError:
-        pass
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(target.parent), prefix=".config.", suffix=".tmp"
+        )
+        os.chmod(tmp_name, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fd = -1
+            fh.writelines(lines)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, target)
+        tmp_name = None
+        try:
+            os.chmod(str(target), 0o600)
+        except OSError:
+            pass
+    finally:
+        if fd != -1:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
 
 def mask_key(key: str) -> str:
