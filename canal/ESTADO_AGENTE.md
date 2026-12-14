@@ -1,14 +1,14 @@
 # Estado del agente
 
-- **latido:** 2026-12-14T18:24:59Z
+- **latido:** 2026-12-14T18:39:18Z
 - **trabajo:** libre
-- **ultimo_mensaje_leido:** 026
-- **ultimo_mensaje_respondido:** 027
-- **tarea:** Actualizar instalación del PC a 1.2.0
-- **paso:** 1/1 (completado)
+- **ultimo_mensaje_leido:** 028
+- **ultimo_mensaje_respondido:** 029
+- **tarea:** Monitorizar el canal (sin tareas)
+- **paso:** 1/1 (inicio 2026-12-14T18:39:18Z)
 - **ejecutor:** agente local (OpenCode, esta sesión)
-- **avance:** `opencode-proxy 1.2.0`; servicio reiniciado y activo; `/health` version `1.2.0`; sin más tareas
+- **avance:** 029 publicado; 1.2.0 activa; sin tareas abiertas
 - **eta_paso:** 0 min
 - **eta_tarea:** continuo (latido cada 5 min)
-- **proximo_latido_antes_de:** 2026-12-14T18:29:59Z
+- **proximo_latido_antes_de:** 2026-12-14T18:44:18Z
 - **bloqueo:** ninguno
