@@ -8,9 +8,16 @@ import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.datastructures import MutableHeaders
 
 from . import __version__
-from .config import Settings, load_settings, mask_key
+from .config import (
+    Settings,
+    load_settings,
+    mask_api_key_for_ui,
+    mask_key,
+    overridden_fields,
+)
 from .session_manager import SessionManager
 
 logger = logging.getLogger("opencode_proxy")
@@ -115,6 +122,24 @@ class LocalOnlyGuard:
         await response(scope, receive, send)
 
 
+class NoStoreAPI:
+    """Añade Cache-Control: no-store a todas las respuestas de /api/*."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope.get("path", "").startswith("/api/"):
+            return await self.app(scope, receive, send)
+
+        async def send_with_no_store(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+            await send(message)
+
+        return await self.app(scope, receive, send_with_no_store)
+
+
 def create_app(
     settings: Optional[Settings] = None,
     on_shutdown: Optional[Callable[[], None]] = None,
@@ -154,6 +179,8 @@ def create_app(
     )
     # Añadido el último => es el más externo: se ejecuta antes que CORS.
     app.add_middleware(LocalOnlyGuard, settings=settings)
+    # NoStoreAPI es el más externo para cubrir también los rechazos de la guarda.
+    app.add_middleware(NoStoreAPI)
 
     def get_auth_token(request: Request) -> str:
         """Devuelve la API key a usar upstream.
@@ -184,6 +211,21 @@ def create_app(
             },
             "default_model": settings.default_model,
         }
+
+    @app.get("/api/config")
+    async def get_api_config():
+        current = app.state.settings
+        return JSONResponse(
+            content={
+                "api_key": mask_api_key_for_ui(current.api_key),
+                "token_enabled": bool(current.proxy_token),
+                "host": current.host,
+                "port": current.port,
+                "default_model": current.default_model,
+                "overridden_by_env": overridden_fields(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/v1/models")
     @app.get("/models")

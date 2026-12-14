@@ -155,3 +155,35 @@ def mask_key(key: str) -> str:
     if len(key) <= 10:
         return "***"
     return f"{key[:6]}...{key[-4:]}"
+
+
+def mask_api_key_for_ui(key: str) -> Optional[str]:
+    """Enmascara la clave para la API de configuración.
+
+    No expone los primeros caracteres: solo el prefijo de proveedor y los últimos 4.
+    """
+    if not key:
+        return None
+    if len(key) <= 4:
+        return "***"
+    if key.startswith("oc_sk_"):
+        return f"oc_sk_***{key[-4:]}"
+    return f"***{key[-4:]}"
+
+
+def overridden_fields() -> List[str]:
+    """Campos de la UI cuyo valor efectivo viene del entorno o del .env del cwd.
+
+    El archivo config.env no cuenta como override: es precisamente lo que la UI edita.
+    """
+    cwd_env = read_config_file(Path.cwd() / ".env")
+    mapping = {
+        "OPENCODE_API_KEY": "api_key",
+        "PROXY_PORT": "port",
+        "PROXY_TOKEN": "token_enabled",
+    }
+    result: List[str] = []
+    for config_key, field_name in mapping.items():
+        if os.getenv(config_key) is not None or config_key in cwd_env:
+            result.append(field_name)
+    return result
