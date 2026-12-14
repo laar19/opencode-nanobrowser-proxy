@@ -1,9 +1,14 @@
+import logging
 import re
 import unicodedata
+from unittest.mock import patch
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from opencode_nanobrowser_proxy import checks, cli, service
+from opencode_nanobrowser_proxy.app import create_app
 from opencode_nanobrowser_proxy.checks import CheckResult
 from opencode_nanobrowser_proxy.config import load_settings, write_config_file
 
@@ -196,3 +201,244 @@ def test_service_messages_are_english(tmp_path, monkeypatch):
     uninstall_text = service.uninstall()
     assert "systemd service removed." in uninstall_text
     assert_english(uninstall_text)
+
+
+TOKEN = "ocnb_test_token"
+KEY = "oc_sk_test_1234567890"
+
+
+def make_ui_client(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setenv("OCNB_PROXY_CONFIG_DIR", str(cfg_dir))
+    monkeypatch.chdir(tmp_path)
+    for name in (
+        "OPENCODE_API_KEY",
+        "PROXY_TOKEN",
+        "PROXY_PORT",
+        "PROXY_HOST",
+        "DEFAULT_MODEL",
+        "ALLOWED_ORIGINS",
+        "ALLOWED_HOSTS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    path = cfg_dir / "config.env"
+    write_config_file(
+        path,
+        {"OPENCODE_API_KEY": KEY, "PROXY_TOKEN": TOKEN, "PROXY_PORT": "8080"},
+    )
+    settings = load_settings(path)
+    app = create_app(settings)
+    client = TestClient(app, base_url="http://127.0.0.1:8080")
+    return app, client, path
+
+
+def write_headers(origin="http://127.0.0.1:8080", content_type="application/json"):
+    return {
+        "Authorization": f"Bearer {TOKEN}",
+        "Origin": origin,
+        "Content-Type": content_type,
+    }
+
+
+def assert_config_error(response, status, message, field):
+    assert response.status_code == status
+    data = response.json()
+    assert set(data) == {"ok", "error", "field"}
+    assert data["ok"] is False
+    assert data["error"] == message
+    assert data["field"] == field
+    assert_english(data["error"])
+
+
+def test_api_config_errors_are_english(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+
+    assert_config_error(
+        client.post(
+            "/api/config",
+            headers=write_headers(content_type="text/plain"),
+            content="{}",
+        ),
+        415,
+        "Content-Type must be application/json.",
+        "content_type",
+    )
+    assert_config_error(
+        client.post(
+            "/api/config",
+            headers=write_headers(origin="http://evil.example"),
+            json={},
+        ),
+        403,
+        "Origin not allowed for writes.",
+        "origin",
+    )
+    assert_config_error(
+        client.post("/api/config", headers=write_headers(), content=b"{not json"),
+        422,
+        "Invalid JSON.",
+        None,
+    )
+    assert_config_error(
+        client.post("/api/config", headers=write_headers(), json=["x"]),
+        422,
+        "The body must be a JSON object.",
+        None,
+    )
+    assert_config_error(
+        client.post("/api/config", headers=write_headers(), json={"nope": 1}),
+        422,
+        "Unknown field: nope.",
+        "nope",
+    )
+    assert_config_error(
+        client.post("/api/config", headers=write_headers(), json={"api_key": 123}),
+        422,
+        "The API key must be text.",
+        "api_key",
+    )
+    assert_config_error(
+        client.post(
+            "/api/config",
+            headers=write_headers(),
+            json={"api_key": "not a valid key"},
+        ),
+        422,
+        "The API key must start with 'oc_sk_' and must not contain spaces, newlines, '=' or quotes.",
+        "api_key",
+    )
+    assert_config_error(
+        client.post("/api/config", headers=write_headers(), json={"port": 80}),
+        422,
+        "The port must be an integer between 1024 and 65535.",
+        "port",
+    )
+    assert_config_error(
+        client.post(
+            "/api/config", headers=write_headers(), json={"token_enabled": "yes"}
+        ),
+        422,
+        "token_enabled must be a boolean.",
+        "token_enabled",
+    )
+    with patch(
+        "opencode_nanobrowser_proxy.app.write_config_file",
+        side_effect=OSError("disk full"),
+    ):
+        assert_config_error(
+            client.post(
+                "/api/config",
+                headers=write_headers(),
+                json={"port": 9090},
+            ),
+            500,
+            "Could not save the configuration.",
+            None,
+        )
+
+
+def test_api_test_key_errors_are_english(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+
+    response = client.post(
+        "/api/test-key",
+        headers=write_headers(),
+        json={"api_key": "bad key"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "ok": False,
+        "error": "The key does not have the expected format.",
+    }
+    assert_english(response.json()["error"])
+
+    with patch(
+        "opencode_nanobrowser_proxy.app.check_api_key",
+        side_effect=RuntimeError("boom"),
+    ):
+        response = client.post(
+            "/api/test-key",
+            headers=write_headers(),
+            json={"api_key": KEY},
+        )
+    assert response.status_code == 200
+    assert response.json() == {"ok": False, "error": "Could not test the key."}
+    assert_english(response.json()["error"])
+
+
+class FakeResponse:
+    def __init__(self, status_code):
+        self.status_code = status_code
+        self.text = "upstream detail that must not leak"
+
+
+@pytest.mark.parametrize(
+    "status_code,expected",
+    [
+        (200, "The key works (model deepseek-v4.1-flash)."),
+        (
+            401,
+            "OpenCode Go rejected the key (HTTP 401). Check it at https://opencode.ai/console",
+        ),
+        (
+            403,
+            "OpenCode Go rejected the key (HTTP 403). Check it at https://opencode.ai/console",
+        ),
+        (502, "OpenCode Go responded HTTP 502."),
+    ],
+)
+def test_check_api_key_messages_are_english(monkeypatch, status_code, expected):
+    settings = load_settings()
+    settings.api_key = KEY
+    monkeypatch.setattr(
+        "opencode_nanobrowser_proxy.checks.httpx.post",
+        lambda *a, **k: FakeResponse(status_code),
+    )
+    result = checks.check_api_key(settings, api_key=KEY)
+    assert result.ok is (status_code == 200)
+    assert result.message == expected
+    assert_english(result.message)
+
+
+def test_check_api_key_timeout_message_is_english(monkeypatch):
+    settings = load_settings()
+    settings.api_key = KEY
+
+    def raise_timeout(*args, **kwargs):
+        raise httpx.TimeoutException("timed out")
+
+    monkeypatch.setattr("opencode_nanobrowser_proxy.checks.httpx.post", raise_timeout)
+    result = checks.check_api_key(settings, api_key=KEY)
+    assert result.ok is False
+    assert result.message == "The request to OpenCode Go timed out."
+    assert_english(result.message)
+
+
+def test_logs_are_english_and_secret_free(tmp_path, monkeypatch, caplog):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    caplog.set_level(logging.DEBUG)
+
+    response = client.post(
+        "/api/config",
+        headers=write_headers(origin="http://evil.example"),
+        json={},
+    )
+    assert response.status_code == 403
+
+    with patch(
+        "opencode_nanobrowser_proxy.app.check_api_key",
+        side_effect=RuntimeError("boom"),
+    ):
+        response = client.post(
+            "/api/test-key",
+            headers=write_headers(),
+            json={"api_key": KEY},
+        )
+    assert response.status_code == 200
+
+    text = "\n".join(record.getMessage() for record in caplog.records)
+    assert "Request rejected: Origin not allowed" in text
+    assert "Error testing the OpenCode Go key" in text
+    assert_english(text)
+    assert KEY not in text
+    assert TOKEN not in text
