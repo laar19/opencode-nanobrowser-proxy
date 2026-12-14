@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,15 +8,24 @@ dynamic = ["version"]
 description = "Local OpenAI-compatible proxy bridging Nanobrowser with OpenCode Go"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "AGPL-3.0-only" }
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 authors = [{ name = "laar19" }]
 keywords = ["nanobrowser", "opencode", "proxy", "openai", "llm"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Operating System :: OS Independent",
     "Environment :: Console",
     "Framework :: FastAPI",
-    "License :: OSI Approved :: GNU Affero General Public License v3",
+    "Topic :: Internet :: Proxy Servers",
 ]
 dependencies = [
     "fastapi>=0.100.0",
@@ -27,6 +36,8 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/laar19/opencode-nanobrowser-proxy"
+Source = "https://github.com/laar19/opencode-nanobrowser-proxy"
+Documentation = "https://github.com/laar19/opencode-nanobrowser-proxy#readme"
 Issues = "https://github.com/laar19/opencode-nanobrowser-proxy/issues"
 
 [project.scripts]
@@ -40,7 +51,7 @@ test = [
 ]
 
 [tool.setuptools]
-packages = ["opencode_nanobrowser_proxy"]
+packages = ["opencode_nanobrowser_proxy", "opencode_nanobrowser_proxy.web"]
 
 [tool.setuptools.package-data]
 opencode_nanobrowser_proxy = ["web/*.html"]
