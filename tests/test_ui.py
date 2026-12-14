@@ -610,3 +610,42 @@ def test_nanobrowser_instructions_mentions_save_key(tmp_path, monkeypatch):
     text = cli.nanobrowser_instructions(load_settings(path))
     assert "Save key" in text
     assert "token local del proxy" in text
+
+
+def test_non_ascii_token_is_rejected_without_500(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    for path in ("/api/config", "/v1/models"):
+        response = client.get(
+            path,
+            headers={"Authorization": b"Bearer \xc3\xb1and\xc3\xba"},
+        )
+        assert response.status_code == 401, (path, response.status_code, response.text)
+
+
+def test_post_config_repairs_previous_file_mode(tmp_path, monkeypatch):
+    if os.name != "posix":
+        pytest.skip("Los bits de modo POSIX no aplican en Windows")
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    os.chmod(path, 0o644)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 200, response.text
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_post_config_does_not_log_key_or_token(tmp_path, monkeypatch, caplog):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    key = "oc_sk_new_secret_1234567890"
+    caplog.set_level(logging.DEBUG)
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"api_key": key},
+    )
+    assert response.status_code == 200, response.text
+    assert key not in caplog.text
+    assert TOKEN not in caplog.text
