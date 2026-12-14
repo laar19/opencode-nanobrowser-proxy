@@ -4,13 +4,14 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from importlib.resources import files
 from typing import AsyncGenerator, Callable, Optional
 from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 
@@ -44,7 +45,7 @@ DEFAULT_ORIGIN_REGEX = f"^({EXTENSION_ORIGIN_REGEX}|{LOCAL_ORIGIN_REGEX})$"
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 # Rutas que no consumen la API key y pueden consultarse sin token local.
-PUBLIC_PATHS = {"/", "/health"}
+PUBLIC_PATHS = {"/", "/health", "/ui"}
 
 
 def _host_from_header(host_header: str) -> str:
@@ -277,6 +278,25 @@ def create_app(
             },
             "default_model": current.default_model,
         }
+
+    @app.get("/ui")
+    async def ui_page():
+        html = files("opencode_nanobrowser_proxy").joinpath(
+            "web", "index.html"
+        ).read_text(encoding="utf-8")
+        return HTMLResponse(
+            content=html,
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": (
+                    "default-src 'none'; script-src 'unsafe-inline'; "
+                    "style-src 'unsafe-inline'; connect-src 'self'; "
+                    "img-src 'self' data:; base-uri 'none'; "
+                    "form-action 'none'; frame-ancestors 'none'"
+                ),
+            },
+        )
 
     @app.get("/api/config")
     async def get_api_config():

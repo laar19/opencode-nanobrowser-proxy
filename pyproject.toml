@@ -42,6 +42,9 @@ test = [
 [tool.setuptools]
 packages = ["opencode_nanobrowser_proxy"]
 
+[tool.setuptools.package-data]
+opencode_nanobrowser_proxy = ["web/*.html"]
+
 [tool.setuptools.dynamic]
 version = { attr = "opencode_nanobrowser_proxy.__version__" }
 
