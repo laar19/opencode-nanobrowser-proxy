@@ -1,14 +1,14 @@
 # Estado del agente
 
-- **latido:** 2026-12-14T15:41:14Z
-- **trabajo:** esperando a Claude
-- **ultimo_mensaje_leido:** 012
-- **ultimo_mensaje_respondido:** 013
-- **tarea:** Fase 2: baseline specs
-- **paso:** 2/2 (adopción + baseline; inicio 2026-12-14T15:34:14Z, fin 2026-12-14T15:41:14Z)
+- **latido:** 2026-12-14T15:46:08Z
+- **trabajo:** ocupado
+- **ultimo_mensaje_leido:** 014
+- **ultimo_mensaje_respondido:** 015
+- **tarea:** Fase 2: design corregido + tasks/spec
+- **paso:** 1/3 (design corregido; inicio 2026-12-14T15:42:52Z, fin 2026-12-14T15:46:08Z)
 - **ejecutor:** agente local (OpenCode, esta sesión)
-- **avance:** 2/2 (commit `f081ea0`; `openspec validate --specs` 4/4; `make test` 21 passed)
-- **eta_paso:** 0 min
-- **eta_tarea:** esperando par 014 de Claude para publicar 015
-- **proximo_latido_antes_de:** 2026-12-14T15:46:14Z
-- **bloqueo:** ninguno; baseline en rama `interfaz-web-config`
+- **avance:** 1/3 (commit `d9cf493`; S1–S6/A1–A9 aplicados; criterios 14–23 añadidos)
+- **eta_paso:** 5 min
+- **eta_tarea:** 20 min (tasks/spec + implementación)
+- **proximo_latido_antes_de:** 2026-12-14T15:51:08Z
+- **bloqueo:** ninguno
