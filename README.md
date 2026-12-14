@@ -1,6 +1,6 @@
 # OpenCode Go Compatibility Proxy for Nanobrowser
 
-Un proxy local ligero, robusto y multiplataforma (Windows y Linux) diseñado para conectar la extensión de navegación **[Nanobrowser](https://github.com/nanobrowser/nanobrowser)** con tu suscripción de **[OpenCode Go](https://opencode.ai/docs/go/)**, permitiendo utilizar modelos como `deepseek-v4.1-flash` para tareas de navegación autónoma web.
+Un proxy local ligero, robusto y multiplataforma (Windows, Linux y macOS), instalable con `pipx`, diseñado para conectar la extensión de navegación **[Nanobrowser](https://github.com/nanobrowser/nanobrowser)** con tu suscripción de **[OpenCode Go](https://opencode.ai/docs/go/)**, permitiendo utilizar modelos como `deepseek-v4.1-flash` para tareas de navegación autónoma web.
 
 ---
 
@@ -51,11 +51,56 @@ Este proxy actúa como un puente de compatibilidad transparente:
    * `POST /v1/chat/completions` &rarr; `https://opencode.ai/inference/go/openai/v1/chat/completions`
 2. **Gestión Determinista de Sesiones:** Analiza el mensaje raíz de la tarea del usuario y deriva un ID de sesión estable (`ses_<sha256>`). Así, una tarea compleja de navegación de 20 pasos mantiene la misma sesión en OpenCode Go, optimizando el costo y la caché de tokens.
 3. **Soporte Completo de Streaming (SSE) y Tool Calling:** Pasa íntegras las llamadas a herramientas estructuradas de Nanobrowser (`report_status`, clics, formularios) y retransmite eventos Server-Sent Events (`text/event-stream`) con baja latencia.
-4. **Seguridad:** Escucha únicamente en `127.0.0.1:8080` y no filtra credenciales en logs ni respuestas.
+4. **Seguridad:** Escucha únicamente en `127.0.0.1`, solo acepta peticiones de extensiones de navegador o de localhost (opcionalmente con token local) y no filtra credenciales en logs ni respuestas. Ver la sección 5.
 
 ---
 
-## 3. Configuración en Nanobrowser
+## 3. Instalación rápida (recomendada)
+
+Requisitos: Python 3.9+ y [pipx](https://pipx.pypa.io/) (o `uv`). `pipx` instala el proxy en su propio entorno aislado y deja el comando `opencode-proxy` disponible en tu terminal.
+
+```bash
+# 1. Instalar (desde GitHub; cuando esté en PyPI bastará con `pipx install opencode-nanobrowser-proxy`)
+pipx install git+https://github.com/laar19/opencode-nanobrowser-proxy.git
+# o con uv:
+uv tool install git+https://github.com/laar19/opencode-nanobrowser-proxy.git
+
+# 2. Asistente guiado: pide tu API key (oculta), la prueba contra OpenCode Go,
+#    elige el puerto, genera un token local y ofrece instalar el arranque automático.
+opencode-proxy setup
+
+# 3. Si no instalaste el arranque automático, arráncalo a mano:
+opencode-proxy run
+```
+
+Al terminar, `setup` te muestra exactamente qué pegar en Nanobrowser.
+
+### Comandos disponibles
+
+| Comando | Qué hace |
+| :--- | :--- |
+| `opencode-proxy setup` | Asistente guiado: API key, prueba de conexión, puerto, token local y autoarranque. |
+| `opencode-proxy run` | Arranca el proxy en primer plano (`--port`, `--host`, `--log-level`, `--log-file`). |
+| `opencode-proxy install-service` | Arranque automático al iniciar sesión: systemd de usuario (Linux), LaunchAgent (macOS) o carpeta de Inicio (Windows). Lo arranca al momento. |
+| `opencode-proxy uninstall-service` | Quita el arranque automático y detiene el proxy. |
+| `opencode-proxy doctor` | Comprueba la configuración, que la clave funcione con OpenCode Go y que el proxy esté escuchando en el puerto. `--offline` omite la prueba de la clave. |
+| `opencode-proxy config` | Muestra la configuración actual con la clave enmascarada (`--show-token` para ver el token local). |
+
+También funciona `python -m opencode_nanobrowser_proxy <comando>`.
+
+### Dónde se guarda la configuración
+
+`setup` guarda la clave en un archivo `config.env` con permisos `600` dentro de tu carpeta de usuario:
+
+* Linux: `~/.config/opencode-nanobrowser-proxy/config.env`
+* macOS: `~/Library/Application Support/opencode-nanobrowser-proxy/config.env`
+* Windows: `%APPDATA%\opencode-nanobrowser-proxy\config.env`
+
+Prioridad: variables de entorno > `.env` del directorio actual > `config.env` > valores por defecto. Así siguen funcionando las instalaciones antiguas con `.env` y Docker.
+
+---
+
+## 4. Configuración en Nanobrowser
 
 1. Abre el panel de **Nanobrowser** en tu navegador (Brave, Chrome o Edge).
 2. Ve a **Settings > Models / Providers**.
@@ -66,183 +111,90 @@ Este proxy actúa como un puente de compatibilidad transparente:
 | **Provider Type** | `Custom (OpenAI-compatible)` |
 | **Provider Name** | `OpenCode Go Proxy` |
 | **Server address (Base URL)** | `http://127.0.0.1:8080/v1` |
-| **API Key** | `local` *(el proxy inyectará tu clave real desde el `.env`)* |
+| **API Key** | Tu **token local** (`ocnb_...`) si lo activaste en `setup`; si no, cualquier texto, p. ej. `local` |
 | **Model Name** | `deepseek-v4.1-flash` |
 
-4. Pulsa **Add** y luego **Test models** (o el botón de verificación junto a `deepseek-v4.1-flash`). Aparecerá en **verde**:
-   `"Connected. The model called the test tool"`
+4. Pulsa **Add** y luego **Test models**. Aparecerá en **verde**: `"Connected. The model called the test tool"`.
 5. En la sección de agentes, asigna `deepseek-v4.1-flash` tanto a **Planner** como a **Navigator**.
 
----
-
-## 4. Despliegue y Autostart en Windows
-
-### A. Instalación con Inicio Automático Permanente (Recomendado)
-Para que el proxy se ejecute como un **servicio independiente en segundo plano**, que **nunca se cierre aunque cierres Antigravity o la terminal**, y que arranque automáticamente con Windows:
-
-1. Haz doble clic en `install_windows_autostart.bat`.
-2. Esto registrará el proxy tanto en el Registro de Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) como en la carpeta de Inicio (`Startup`), y lo lanzará de inmediato en segundo plano desacoplado de cualquier editor o terminal.
-
-### B. Control Manual y Scripts
-* **Iniciar en segundo plano:** Doble clic en `start_windows_background.vbs`.
-* **Iniciar con consola de logs visible:** Doble clic en `start_windows.bat`.
-* **Detener el proxy:** Doble clic en `stop_windows.bat`.
-* **Desinstalar el inicio automático:** Doble clic en `uninstall_windows_autostart.bat`.
-
-### C. Comprobar estado del servicio
-```powershell
-curl.exe http://127.0.0.1:8080/health
-```
+> Tu clave real de OpenCode nunca se escribe en Nanobrowser: el proxy la añade al reenviar. Si en Nanobrowser pones una clave `oc_sk_...`, el proxy la usará tal cual.
 
 ---
 
-## 5. Despliegue y Autostart en Linux (Para entornos de trabajo / servidores)
+## 5. Seguridad
 
-### A. Requisitos previos
-Python 3.10+ y `uv` (o `python3-venv` / `pip`).
+El proxy añade tu API key a todo lo que reenvía, así que se protege para que solo Nanobrowser (y programas de tu máquina) puedan usarlo:
 
+* **Solo loopback:** escucha en `127.0.0.1` y rechaza peticiones cuya cabecera `Host` no sea `127.0.0.1`, `localhost` o `::1` (protección contra *DNS rebinding*).
+* **Orígenes restringidos:** rechaza con `403` cualquier petición que venga de una página web (`Origin: https://...`). Solo se aceptan extensiones de navegador (`chrome-extension://`, `moz-extension://`) y páginas de `localhost`. Antes el proxy aceptaba cualquier origen (`*`), por lo que cualquier web que visitaras podía usar tu clave de OpenCode en segundo plano.
+* **Token local (opcional, recomendado):** con `PROXY_TOKEN` configurado, las rutas que usan la clave exigen `Authorization: Bearer <token>`. Esto bloquea también a otras extensiones o programas locales. `/health` sigue siendo público porque no usa la clave.
+* La clave nunca aparece completa en logs ni en `/health`.
+
+Si necesitas permitir otro origen web concreto, añádelo a `ALLOWED_ORIGINS` (separados por comas) en `config.env`.
+
+---
+
+## 6. Otras formas de ejecutarlo
+
+### A. Desde el código fuente (desarrollo)
 ```bash
-# Clonar el repositorio
 git clone https://github.com/laar19/opencode-nanobrowser-proxy.git
 cd opencode-nanobrowser-proxy
-
-# Configurar variables de entorno (.env)
-cp .env.example .env
-nano .env  # Añadir tu OPENCODE_API_KEY
+uv run opencode-proxy setup
+uv run opencode-proxy run
 ```
 
-> **Alternativa sin archivo .env:** Puedes exportar la variable en tu entorno global (`~/.bashrc`):
-> ```bash
-> export OPENCODE_API_KEY="oc_sk_tu_clave_aqui"
-> ```
-
-### B. Ejecución manual
+### B. Docker / Docker Compose
+Docker lee la configuración de un `.env` en la carpeta del repositorio:
 ```bash
-chmod +x start_linux.sh
-./start_linux.sh
-```
-
-### C. Inicio automático al encender el sistema (systemd user service)
-El proyecto incluye un instalador automático para `systemd`:
-```bash
-chmod +x install_linux_service.sh start_linux.sh
-./install_linux_service.sh
-```
-
-Comandos útiles de gestión en Linux:
-```bash
-# Ver estado del servicio
-systemctl --user status opencode-proxy.service
-
-# Ver logs en vivo
-journalctl --user -u opencode-proxy.service -f
-
-# Detener o reiniciar
-systemctl --user restart opencode-proxy.service
-systemctl --user stop opencode-proxy.service
-```
-
-### D. Despliegue con Docker / Docker Compose
-Si prefieres contenedores o estás en un entorno aislado:
-```bash
-# Iniciar en segundo plano
+cp .env.example .env   # y pon tu OPENCODE_API_KEY (y PROXY_TOKEN si quieres)
 docker compose up -d
-
-# Ver logs
 docker compose logs -f
-
-# Detener
 docker compose down
 ```
+El puerto solo se publica en `127.0.0.1:8080` del host.
 
----
+### C. Gestión del servicio instalado
 
-## 6. Instrucciones para Agentes de IA / Despliegue Automatizado
+* **Linux (systemd):** `systemctl --user status|restart|stop opencode-proxy` y logs con `journalctl --user -u opencode-proxy -f`. Para que arranque sin iniciar sesión gráfica: `loginctl enable-linger $USER`.
+* **macOS (launchd):** logs en `~/Library/Application Support/opencode-nanobrowser-proxy/proxy.log`.
+* **Windows:** se ejecuta oculto al iniciar sesión; logs en `%APPDATA%\opencode-nanobrowser-proxy\proxy.log`. Para detenerlo y quitarlo: `opencode-proxy uninstall-service`.
 
-Si eres un **agente de IA** (o un script de automatización) desplegando este servicio en una máquina destino, sigue este flujo unificado:
-
+### D. Migrar desde los scripts antiguos (`.bat`, `.vbs`, `.sh`)
+Los scripts `install_windows_autostart.bat`, `start_windows*.bat/.vbs`, `stop_windows.bat`, `start_linux.sh` e `install_linux_service.sh` se han sustituido por los comandos de arriba. Tras instalar con `pipx`:
 ```bash
-# 1. Clonar el repositorio
-git clone https://github.com/laar19/opencode-nanobrowser-proxy.git
-cd opencode-nanobrowser-proxy
-
-# 2. Configurar la clave de OpenCode
-cp .env.example .env
-echo "OPENCODE_API_KEY=oc_sk_tu_clave_aqui" > .env
-
-# 3. Lanzar según el entorno disponible:
-# Opción A (Recomendada con uv):
-uv run python main.py
-
-# Opción B (Python tradicional / venv):
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && python main.py
-
-# Opción C (Docker):
-docker compose up -d
-
-# Opción D (Linux systemd autostart):
-chmod +x install_linux_service.sh start_linux.sh && ./install_linux_service.sh
-
-# 4. Verificar salud del servicio:
-curl -s http://127.0.0.1:8080/health
-# Esperado: {"status":"ok","proxy_version":"1.0.0",...}
+opencode-proxy setup          # puedes reutilizar tu clave del .env antiguo
+opencode-proxy install-service
 ```
+En Windows, `install-service` elimina automáticamente la entrada antigua del registro (`OpenCodeProxy`) y el `opencode_proxy_startup.vbs` de la carpeta de Inicio. En Linux, reemplaza la unidad `opencode-proxy.service` anterior. Si el proxy antiguo sigue corriendo y ocupa el puerto, reinicia la sesión o detén ese proceso.
 
 ---
 
 ## 7. Pruebas Automatizadas
 
-Para validar que el proxy funciona correctamente de extremo a extremo:
 ```bash
 uv run --extra test pytest
-# o con pytest tradicional:
-pytest test_proxy.py
 ```
+Los tests simulan OpenCode Go (no necesitan red ni API key).
 
 ---
 
 ## 8. Solución de Problemas Frecuentes (Troubleshooting)
 
-### Error: `Failed to fetch` / `Retry` en Nanobrowser
-
-Si en Nanobrowser aparece el mensaje de error en rojo `Failed to fetch` con un botón `Retry`, significa que la extensión no puede comunicarse con `http://127.0.0.1:8080/v1` porque el servicio del proxy no está en ejecución.
-
-#### Diagnóstico rápido:
-Ejecuta en tu terminal:
+Empieza siempre por:
 ```bash
-# Windows (PowerShell / CMD) o Linux / macOS
-curl http://127.0.0.1:8080/health
+opencode-proxy doctor
 ```
-- **Si responde `{"status":"ok", ...}`:** El proxy está funcionando. Revisa que en Nanobrowser el *Server address* esté configurado exactamente como `http://127.0.0.1:8080/v1`.
-- **Si no responde (error de conexión / timeout):** El proceso del proxy no está levantado.
+Te dirá si falta la clave, si OpenCode Go la rechaza, si el proxy no está corriendo o si otro programa ocupa el puerto, y te recordará los valores para Nanobrowser.
 
-#### Solución por plataforma:
+### Error: `Failed to fetch` / `Retry` en Nanobrowser
+La extensión no puede hablar con `http://127.0.0.1:8080/v1`: el proxy no está corriendo. Arráncalo con `opencode-proxy run` (o `opencode-proxy install-service` para que arranque solo) y pulsa **Retry**.
 
-* **En Windows:**
-  1. Haz doble clic en el archivo `start_windows_background.vbs` dentro de la carpeta del proxy (se iniciará de forma invisible en segundo plano).
-  2. *(Opcional)* Si prefieres ver la consola con los logs en tiempo real, ejecuta `start_windows.bat`.
-  3. *(Persistencia al reiniciar)* Recuerda que el proxy se inicia automáticamente al encender la PC si tienes el script en tu carpeta de inicio:
-     `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\opencode_proxy_startup.vbs`.
+### Error `401 Invalid or missing proxy token`
+Tienes el token local activado y Nanobrowser no lo está enviando. Pon el token (`opencode-proxy config --show-token`) en el campo **API Key** del proveedor.
 
-* **En Linux:**
-  1. Si configuraste systemd, verifica o reinicia el servicio de usuario:
-     ```bash
-     systemctl --user restart opencode-proxy.service
-     systemctl --user status opencode-proxy.service
-     ```
-  2. Si lo ejecutas manualmente o con `uv`:
-     ```bash
-     ./start_linux.sh
-     # o bien:
-     uv run python main.py
-     ```
-  3. Si usas Docker:
-     ```bash
-     docker compose up -d
-     ```
-
-* **Paso final en Nanobrowser:**
-  Una vez que el proxy esté respondiendo, pulsa el botón **`Retry`** (o el botón de prueba de conexión junto a `deepseek-v4.1-flash`) en Nanobrowser. Conectará de inmediato en verde: `"Connected. The model called the test tool"`.
+### Error `403 Origin not allowed`
+La petición viene de una página web, no de la extensión. Si es un uso legítimo tuyo, añade ese origen a `ALLOWED_ORIGINS`.
 
 ---
 

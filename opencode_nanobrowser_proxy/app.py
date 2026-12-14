@@ -1,0 +1,338 @@
+import logging
+import re
+from contextlib import asynccontextmanager
+from typing import AsyncGenerator, Callable, Optional
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from . import __version__
+from .config import Settings, load_settings, mask_key
+from .session_manager import SessionManager
+
+logger = logging.getLogger("opencode_proxy")
+
+UPSTREAM_USER_AGENT = "opencode-agent/1.0"
+SERVICE_NAME = "OpenCode Go Proxy for Nanobrowser"
+
+# Orígenes permitidos por defecto: extensiones de navegador (Nanobrowser corre
+# como extensión) y páginas servidas desde la propia máquina. Cualquier web
+# pública (https://lo-que-sea.com) queda bloqueada, así que una página
+# maliciosa no puede usar tu API key a través del proxy.
+EXTENSION_ORIGIN_REGEX = (
+    r"chrome-extension://[a-p]{32}"
+    r"|moz-extension://[0-9a-fA-F-]{36}"
+    r"|safari-web-extension://[0-9A-Za-z-]+"
+)
+LOCAL_ORIGIN_REGEX = r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
+DEFAULT_ORIGIN_REGEX = f"^({EXTENSION_ORIGIN_REGEX}|{LOCAL_ORIGIN_REGEX})$"
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+# Rutas que no consumen la API key y pueden consultarse sin token local.
+PUBLIC_PATHS = {"/", "/health"}
+
+
+def _host_from_header(host_header: str) -> str:
+    """Extrae el nombre de host (sin puerto) de una cabecera Host."""
+    if not host_header:
+        return ""
+    try:
+        return (urlsplit(f"//{host_header}").hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _bearer(request_headers) -> str:
+    auth = request_headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+class LocalOnlyGuard:
+    """Middleware ASGI que protege la API key.
+
+    * Rechaza cabeceras Host que no sean loopback (evita DNS rebinding).
+    * Rechaza peticiones con un ``Origin`` que no sea una extensión o localhost.
+      Esto cubre también las peticiones "simples" (sin preflight) que CORS no
+      bloquea por sí solo.
+    * Si hay ``PROXY_TOKEN`` configurado, exige ``Authorization: Bearer <token>``
+      (o una clave ``oc_sk_`` propia) en las rutas que usan la API key.
+    """
+
+    def __init__(self, app, settings: Settings):
+        self.app = app
+        self.settings = settings
+        self.allowed_hosts = LOOPBACK_HOSTS | {h.lower() for h in settings.allowed_hosts}
+        self.origin_regex = re.compile(DEFAULT_ORIGIN_REGEX)
+        self.extra_origins = {o.rstrip("/") for o in settings.allowed_origins}
+
+    def origin_allowed(self, origin: str) -> bool:
+        origin = origin.rstrip("/")
+        return bool(self.origin_regex.match(origin)) or origin in self.extra_origins
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+
+        host = _host_from_header(headers.get("host", ""))
+        if host not in self.allowed_hosts:
+            logger.warning("Petición rechazada: Host no permitido (%r)", headers.get("host"))
+            return await self._deny(scope, receive, send, "Host not allowed")
+
+        origin = headers.get("origin")
+        if origin is not None and not self.origin_allowed(origin):
+            logger.warning("Petición rechazada: Origin no permitido (%r)", origin)
+            return await self._deny(scope, receive, send, "Origin not allowed")
+
+        token = self.settings.proxy_token
+        if (
+            token
+            and scope.get("method") != "OPTIONS"
+            and scope.get("path", "") not in PUBLIC_PATHS
+        ):
+            client_token = _bearer(headers)
+            if client_token != token and not client_token.startswith("oc_sk_"):
+                logger.warning("Petición rechazada: token local ausente o incorrecto")
+                return await self._deny(
+                    scope, receive, send, "Invalid or missing proxy token", status=401
+                )
+
+        return await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _deny(scope, receive, send, message: str, status: int = 403):
+        response = JSONResponse(
+            status_code=status,
+            content={"error": {"message": message, "type": "proxy_forbidden"}},
+        )
+        await response(scope, receive, send)
+
+
+def create_app(
+    settings: Optional[Settings] = None,
+    on_shutdown: Optional[Callable[[], None]] = None,
+) -> FastAPI:
+    settings = settings or load_settings()
+
+    http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=15.0, read=120.0, write=30.0, pool=30.0),
+        verify=True,
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        await app.state.http_client.aclose()
+        if on_shutdown is not None:
+            on_shutdown()
+
+    app = FastAPI(
+        title=SERVICE_NAME,
+        description="Local compatibility proxy bridging Nanobrowser and OpenCode Go",
+        version=__version__,
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+    app.state.http_client = http_client
+    app.state.session_manager = SessionManager()
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=DEFAULT_ORIGIN_REGEX,
+        allow_origins=list(settings.allowed_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["*"],
+        expose_headers=["x-opencode-session"],
+    )
+    # Añadido el último => es el más externo: se ejecuta antes que CORS.
+    app.add_middleware(LocalOnlyGuard, settings=settings)
+
+    def get_auth_token(request: Request) -> str:
+        """Devuelve la API key a usar upstream.
+
+        Solo se reenvía la clave del cliente si es una clave real ``oc_sk_``;
+        cualquier otro valor (``local``, el token local, etc.) se sustituye por
+        la ``OPENCODE_API_KEY`` configurada.
+        """
+        client_token = _bearer(request.headers)
+        if client_token.startswith("oc_sk_"):
+            logger.info("Usando la clave oc_sk_ enviada por el cliente")
+            return client_token
+        return settings.api_key
+
+    @app.get("/")
+    @app.get("/health")
+    async def health_check():
+        return {
+            "status": "ok",
+            "service": SERVICE_NAME,
+            "version": __version__,
+            "api_key_configured": bool(settings.api_key),
+            "api_key_masked": mask_key(settings.api_key),
+            "proxy_token_required": bool(settings.proxy_token),
+            "endpoints": {
+                "chat": settings.chat_endpoint,
+                "models": settings.models_endpoint,
+            },
+            "default_model": settings.default_model,
+        }
+
+    @app.get("/v1/models")
+    @app.get("/models")
+    async def list_models(request: Request):
+        """Reenvía el listado de modelos al endpoint de modelos de OpenCode Go."""
+        token = get_auth_token(request)
+        session_id = request.headers.get("x-opencode-session") or "ses_discovery"
+
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "x-opencode-session": session_id,
+            "User-Agent": UPSTREAM_USER_AGENT,
+            "Accept": "application/json",
+        }
+
+        logger.info("Forwarding GET /models to %s", settings.models_endpoint)
+        try:
+            upstream_resp = await app.state.http_client.get(
+                settings.models_endpoint, headers=headers
+            )
+            logger.info("Models response from upstream: HTTP %s", upstream_resp.status_code)
+            return Response(
+                content=upstream_resp.content,
+                status_code=upstream_resp.status_code,
+                media_type="application/json",
+            )
+        except httpx.RequestError as exc:
+            logger.error("Error connecting to models upstream: %s", exc)
+            return JSONResponse(
+                status_code=502,
+                content={"error": {"message": f"Proxy connection error: {exc}", "type": "proxy_error"}},
+            )
+
+    @app.get("/v1/models/{model_id:path}")
+    @app.get("/models/{model_id:path}")
+    async def get_single_model(model_id: str):
+        """Stub estático para el botón "Test models" de Nanobrowser."""
+        return JSONResponse(
+            content={
+                "id": model_id,
+                "object": "model",
+                "created": 1792349000,
+                "owned_by": "opencode",
+            },
+        )
+
+    @app.post("/v1/chat/completions")
+    @app.post("/chat/completions")
+    async def chat_completions(request: Request):
+        """Reenvía chat completions (streaming SSE o JSON) inyectando x-opencode-session."""
+        token = get_auth_token(request)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+
+        explicit_session = request.headers.get("x-opencode-session") or request.headers.get(
+            "x-session-id"
+        )
+        session_id = app.state.session_manager.get_or_create_session(explicit_session, body)
+
+        model_requested = body.get("model", settings.default_model)
+        is_stream = bool(body.get("stream", False))
+
+        logger.info(
+            "Chat request: model=%s, stream=%s, session=%s...",
+            model_requested,
+            is_stream,
+            session_id[:16],
+        )
+
+        upstream_headers = {
+            "Authorization": f"Bearer {token}",
+            "x-opencode-session": session_id,
+            "User-Agent": UPSTREAM_USER_AGENT,
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream" if is_stream else "application/json",
+        }
+        client = app.state.http_client
+
+        if is_stream:
+            try:
+                req = client.build_request(
+                    "POST",
+                    settings.chat_endpoint,
+                    headers=upstream_headers,
+                    json=body,
+                    timeout=httpx.Timeout(connect=15.0, read=120.0, write=30.0, pool=30.0),
+                )
+                upstream_resp = await client.send(req, stream=True)
+
+                if upstream_resp.status_code != 200:
+                    err_content = await upstream_resp.aread()
+                    await upstream_resp.aclose()
+                    logger.warning(
+                        "Upstream returned HTTP %s on stream request: %s",
+                        upstream_resp.status_code,
+                        err_content.decode("utf-8", errors="replace")[:200],
+                    )
+                    return Response(
+                        content=err_content,
+                        status_code=upstream_resp.status_code,
+                        media_type="application/json",
+                        headers={"x-opencode-session": session_id},
+                    )
+
+                async def stream_generator() -> AsyncGenerator[bytes, None]:
+                    try:
+                        async for chunk in upstream_resp.aiter_bytes():
+                            if chunk:
+                                yield chunk
+                    finally:
+                        await upstream_resp.aclose()
+
+                return StreamingResponse(
+                    stream_generator(),
+                    media_type="text/event-stream",
+                    headers={
+                        "Cache-Control": "no-cache",
+                        "Connection": "keep-alive",
+                        "x-opencode-session": session_id,
+                    },
+                )
+            except httpx.RequestError as exc:
+                logger.error("Streaming error: %s", exc)
+                return JSONResponse(
+                    status_code=502,
+                    content={"error": {"message": f"Proxy streaming error: {exc}", "type": "proxy_error"}},
+                )
+
+        try:
+            upstream_resp = await client.post(
+                settings.chat_endpoint,
+                headers=upstream_headers,
+                json=body,
+            )
+            return Response(
+                content=upstream_resp.content,
+                status_code=upstream_resp.status_code,
+                media_type="application/json",
+                headers={"x-opencode-session": session_id},
+            )
+        except httpx.RequestError as exc:
+            logger.error("Error connecting to chat upstream: %s", exc)
+            return JSONResponse(
+                status_code=502,
+                content={"error": {"message": f"Proxy connection error: {exc}", "type": "proxy_error"}},
+            )
+
+    return app

@@ -4,16 +4,34 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "opencode-nanobrowser-proxy"
-version = "1.0.0"
+dynamic = ["version"]
 description = "Local OpenAI-compatible proxy bridging Nanobrowser with OpenCode Go"
 readme = "README.md"
 requires-python = ">=3.9"
+license = { text = "AGPL-3.0-only" }
+authors = [{ name = "laar19" }]
+keywords = ["nanobrowser", "opencode", "proxy", "openai", "llm"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+    "Framework :: FastAPI",
+    "License :: OSI Approved :: GNU Affero General Public License v3",
+]
 dependencies = [
     "fastapi>=0.100.0",
     "uvicorn[standard]>=0.22.0",
     "httpx>=0.25.0",
     "python-dotenv>=1.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/laar19/opencode-nanobrowser-proxy"
+Issues = "https://github.com/laar19/opencode-nanobrowser-proxy/issues"
+
+[project.scripts]
+opencode-proxy = "opencode_nanobrowser_proxy.cli:main"
+opencode-nanobrowser-proxy = "opencode_nanobrowser_proxy.cli:main"
 
 [project.optional-dependencies]
 test = [
@@ -22,7 +40,11 @@ test = [
 ]
 
 [tool.setuptools]
-py-modules = ["main", "config", "session_manager"]
+packages = ["opencode_nanobrowser_proxy"]
+
+[tool.setuptools.dynamic]
+version = { attr = "opencode_nanobrowser_proxy.__version__" }
 
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
+testpaths = ["tests"]
