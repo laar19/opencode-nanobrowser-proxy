@@ -105,12 +105,12 @@ class LocalOnlyGuard:
 
         host = _host_from_header(headers.get("host", ""))
         if host not in allowed_hosts:
-            logger.warning("Petición rechazada: Host no permitido (%r)", headers.get("host"))
+            logger.warning("Request rejected: Host not allowed (%r)", headers.get("host"))
             return await self._deny(scope, receive, send, "Host not allowed")
 
         origin = headers.get("origin")
         if origin is not None and not self.origin_allowed(origin, settings):
-            logger.warning("Petición rechazada: Origin no permitido (%r)", origin)
+            logger.warning("Request rejected: Origin not allowed (%r)", origin)
             return await self._deny(scope, receive, send, "Origin not allowed")
 
         token = settings.proxy_token
@@ -129,7 +129,7 @@ class LocalOnlyGuard:
             else:
                 allowed = token_ok or client_token.startswith("oc_sk_")
             if not allowed:
-                logger.warning("Petición rechazada: token local ausente o incorrecto")
+                logger.warning("Request rejected: missing or incorrect local token")
                 return await self._deny(
                     scope, receive, send, "Invalid or missing proxy token", status=401
                 )
@@ -242,11 +242,11 @@ def create_app(
         )
         if media_type != "application/json":
             return config_error(
-                415, "Content-Type debe ser application/json", "content_type"
+                415, "Content-Type must be application/json.", "content_type"
             )
         if not write_origin_allowed(request):
             return config_error(
-                403, "Origin no permitido para escrituras", "origin"
+                403, "Origin not allowed for writes.", "origin"
             )
         return None
 
@@ -259,7 +259,7 @@ def create_app(
         """
         client_token = _bearer(request.headers)
         if client_token.startswith("oc_sk_"):
-            logger.info("Usando la clave oc_sk_ enviada por el cliente")
+            logger.info("Using the oc_sk_ key sent by the client")
             return client_token
         return app.state.settings.api_key
 
@@ -315,15 +315,15 @@ def create_app(
         try:
             body = await request.json()
         except Exception:
-            return config_error(422, "JSON inválido", None)
+            return config_error(422, "Invalid JSON.", None)
         if not isinstance(body, dict):
-            return config_error(422, "El cuerpo debe ser un objeto JSON", None)
+            return config_error(422, "The body must be a JSON object.", None)
 
         allowed = {"api_key", "port", "token_enabled"}
         unknown = sorted(set(body) - allowed)
         if unknown:
             return config_error(
-                422, f"Campo desconocido: {unknown[0]}", unknown[0]
+                422, f"Unknown field: {unknown[0]}.", unknown[0]
             )
 
         current = app.state.settings
@@ -334,13 +334,13 @@ def create_app(
         if "api_key" in body:
             value = body["api_key"]
             if not isinstance(value, str):
-                return config_error(422, "La API key debe ser texto", "api_key")
+                return config_error(422, "The API key must be text.", "api_key")
             value = value.strip()
             if not re.fullmatch(r"oc_sk_[A-Za-z0-9_-]{8,200}", value):
                 return config_error(
                     422,
-                    "La API key debe empezar por 'oc_sk_' y no contener espacios, "
-                    "saltos de línea, '=' ni comillas",
+                    "The API key must start with 'oc_sk_' and must not contain spaces, "
+                    "newlines, '=' or quotes.",
                     "api_key",
                 )
             updates["OPENCODE_API_KEY"] = value
@@ -354,7 +354,7 @@ def create_app(
             ):
                 return config_error(
                     422,
-                    "El puerto debe ser un entero entre 1024 y 65535",
+                    "The port must be an integer between 1024 and 65535.",
                     "port",
                 )
             if value != current.port:
@@ -365,7 +365,7 @@ def create_app(
             value = body["token_enabled"]
             if not isinstance(value, bool):
                 return config_error(
-                    422, "token_enabled debe ser booleano", "token_enabled"
+                    422, "token_enabled must be a boolean.", "token_enabled"
                 )
             if value != bool(current.proxy_token):
                 restart_required = True
@@ -379,8 +379,8 @@ def create_app(
         try:
             write_config_file(path, updates)
         except OSError:
-            logger.error("No se pudo guardar la configuración")
-            return config_error(500, "No se pudo guardar la configuración", None)
+            logger.error("Could not save the configuration")
+            return config_error(500, "Could not save the configuration.", None)
 
         new_settings = load_settings(path)
         if "api_key" in body:
@@ -404,19 +404,19 @@ def create_app(
         try:
             body = await request.json()
         except Exception:
-            return config_error(422, "JSON inválido", None)
+            return config_error(422, "Invalid JSON.", None)
         if not isinstance(body, dict):
-            return config_error(422, "El cuerpo debe ser un objeto JSON", None)
+            return config_error(422, "The body must be a JSON object.", None)
         unknown = sorted(set(body) - {"api_key"})
         if unknown:
             return config_error(
-                422, f"Campo desconocido: {unknown[0]}", unknown[0]
+                422, f"Unknown field: {unknown[0]}.", unknown[0]
             )
 
         current = app.state.settings
         key = body.get("api_key", current.api_key)
         if not isinstance(key, str):
-            return config_error(422, "La API key debe ser texto", "api_key")
+            return config_error(422, "The API key must be text.", "api_key")
         key = key.strip()
         if not key:
             return JSONResponse(
