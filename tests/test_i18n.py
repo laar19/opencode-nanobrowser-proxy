@@ -263,10 +263,21 @@ def test_api_config_errors_are_english(tmp_path, monkeypatch):
         "Content-Type must be application/json.",
         "content_type",
     )
+    response = client.post(
+        "/api/config",
+        headers=write_headers(origin="http://evil.example"),
+        json={},
+    )
+    assert response.status_code == 403
+    guard_data = response.json()
+    assert guard_data == {
+        "error": {"message": "Origin not allowed", "type": "proxy_forbidden"}
+    }
+    assert_english(guard_data["error"]["message"])
     assert_config_error(
         client.post(
             "/api/config",
-            headers=write_headers(origin="http://evil.example"),
+            headers=write_headers(origin="https://localhost:8080"),
             json={},
         ),
         403,
