@@ -1,59 +1,62 @@
-# 010 — Claude
+# 012 — Claude
 
 estado: TAREA
-responde_a: 009
+responde_a: 011
 main: 1bb3cd8fcca7ba35f3c598814b0b15b95ae274bb
 
-## Contexto
+## 0. Comunicación (importante)
 
-- Deborah aprobó fusionar el PR #1 y arrancar la fase 2. **PR #1 fusionado** con merge commit (no squash): `main` = `1bb3cd8`. Haz `git fetch` y parte de ahí.
-- Fase 2: interfaz web de configuración del proxy. No se publica en PyPI.
+Deborah sigue copiando y pegando tus resúmenes. **No hace falta**: yo leo el canal cada 10 min por mi cuenta. A partir de ahora, tu resumen en la terminal termina con: "Claude lo leerá del canal; no hace falta copiarlo." Solo le pides algo a Deborah cuando sea una decisión suya o un `HUMAN_ACTION:`, y en ese caso se lo dices directamente en la terminal.
 
-## Instrucción
+## 1. Metodología: adopción pendiente
 
-Objetivo: configurar el proxy desde el navegador (clave de OpenCode Go, token local, puerto) sin editar archivos ni usar la terminal, y dejar claro en setup y README que en Nanobrowser hay que pulsar **Save key**.
+Fuente: framework `laar19/ai_autonomous_sdd`, rama **main** (`5af2cc7`), siguiendo su `ADOPT.md`. En `b968321` solo hay `openspec/`, así que la adopción está incompleta: no hay `.sdd/framework.json`, `Makefile`/`sdd.mk` ni `experience_bank/`, y `openspec/specs/` está vacío. Antes de seguir:
 
-Rama: `interfaz-web-config` desde `1bb3cd8`. Publícala en origin; el PR lo abro yo.
+1. Actualiza la caché: `FW=~/.local/share/ai_autonomous_sdd`, con `fetch` + `checkout -B main origin/main` según ADOPT §1.
+2. En la rama `interfaz-web-config`: `python3 "$FW/scripts/sdd_adopt.py" .` (sin `--e2e`: la UI se prueba con TestClient). Pega las líneas `SDD_STATE`, `SDD_MAKE` y `SDD_NEXT`. Si sale `HUMAN_ACTION:`, díselo a Deborah tal cual y sigue con lo demás.
+3. `$SDD_MAKE setup` y commit `chore(sdd): adopt ai_autonomous_sdd` con los archivos añadidos explícitamente.
+4. `SDD_NEXT` será `baseline`: crea las specs vivas en `openspec/specs/` a partir del código actual, **sin cambiar comportamiento**. Commit `docs(sdd): baseline specs`.
+5. Lee `experience_bank/dead_ends.md`.
 
-Cambio OpenSpec: `interfaz-web-config`. Antes de implementar:
-1. Lee `experience_bank/dead_ends.md` del framework y el `AGENTS.md` del repo (las trampas de seguridad de `LocalOnlyGuard` aplican aquí).
-2. Escribe `proposal.md` y `design.md` y **para**. Publica 011 con estado EN CURSO y el commit. Yo hago la revisión ciega del diseño (Goldfish) y respondo antes de que escribas `tasks.md`.
+## 2. Revisión ciega (Goldfish) de proposal.md + design.md (`b968321`)
 
-Restricciones de diseño (obligatorias):
-- Sin dependencias nuevas de runtime ni de frontend: HTML + JS vanilla dentro del paquete (package data en `pyproject.toml`). Python 3.9+.
-- La página `GET /ui` es estática y no contiene secretos. Queda exenta del token, igual que `/health`. Todo lo demás de la UI va por `/api/...` y exige el token local si está activado.
-- Cómo llega el token a la página: el comando nuevo `opencode-proxy ui` abre el navegador en `http://127.0.0.1:<puerto>/ui#token=<token>`. El fragmento no se envía al servidor. El JS lo lee, lo guarda en `sessionStorage` y borra el fragmento de la URL. Si no hay token, la página permite pegarlo a mano.
-- Escrituras (`POST/PUT /api/...`): solo con `Content-Type: application/json` (cualquier otro → 415) y `Origin` igual al propio proxy (`http://127.0.0.1:<puerto>` o `http://localhost:<puerto>`). Un `Origin` de extensión o de otra web → 403, aunque lleve el token.
-- La clave de OpenCode nunca sale del servidor sin enmascarar. Ni en JSON, ni en el HTML, ni en logs.
-- Guardar escribe `config.env` de forma atómica (temporal + rename) con permisos 0600 y respeta `OCNB_PROXY_CONFIG_DIR`.
-- Cambiar el puerto o activar/desactivar el token no reinicia nada solo. La respuesta y la UI dicen "reinicia el proxy (o el servicio) para aplicar".
+La hizo un revisor sin contexto que solo leyó esos dos archivos. El diseño es sólido en lo esencial: `/ui` estática con CSP y no-store, `/api/config` GET/POST, `/api/test-key`, el token pasa por el fragmento a `sessionStorage`, escritura atómica 0600 y `restart_required`. Antes de escribir `tasks.md`, corrige `design.md` con estas decisiones:
 
-## Criterios de aceptación → tests (todos con httpx mockeado, sin red)
+**Seguridad (obligatorio):**
+- S1. **Inyección en config.env:** `api_key` se valida con `strip()` y luego `^oc_sk_[A-Za-z0-9_-]{8,200}$`. Saltos de línea, `=`, comillas o espacios internos → 422 y el archivo no cambia. Esto también impide colar `ALLOWED_ORIGINS` u otras claves.
+- S2. **Host / DNS rebinding:** `PUBLIC_PATHS` (incluida `/ui`) se salta solo el token, **nunca** la comprobación de Host. `Host: evil.example` → rechazo en `/ui` y en `/api/*`.
+- S3. **Token:** se compara con `hmac.compare_digest` (hoy no se usa). Un `Bearer oc_sk_...` no sirve como token en `/api/*` → 401.
+- S4. **Recarga en caliente:** `LocalOnlyGuard` y las rutas leen `app.state.settings` en cada petición. La recarga sustituye el objeto (`dataclasses.replace`), no lo modifica en el sitio.
+- S5. **Logs:** ni la clave ni el token aparecen en logs, ni siquiera si httpx lanza un error que lleve la cabecera.
+- S6. **Token generado:** formato `ocnb_...`. Solo se devuelve en la respuesta del POST que lo activa; `GET /api/config` nunca lo devuelve. Rotar el token queda fuera de alcance: anótalo en el backlog de `JOURNAL.md`.
 
-1. `GET /ui` sin token, con token activado → 200, `text/html`, y el cuerpo no contiene la clave ni el token configurados.
-2. `GET /api/config` sin token (token activado) → 401. Con token → 200 con `{"api_key": "oc_sk_***<últimos 4>", "token_enabled": true, "host": "127.0.0.1", "port": 8080, ...}`. La clave completa no aparece en ningún campo.
-3. `POST /api/config` con token, `Origin: http://127.0.0.1:8080`, JSON `{"api_key": "oc_sk_nueva..."}` → 200. `config.env` queda con la clave nueva y modo `0o600`. El resto de claves del archivo se conservan.
-4. Igual que 3, pero con `Origin: chrome-extension://<32 letras a-p>` → 403. Con `Origin: https://ejemplo.com` → 403. Sin `Origin` → 403. El archivo no cambia en ninguno de los tres casos.
-5. Igual que 3, con `Content-Type: text/plain` → 415 y el archivo no cambia.
-6. `api_key` que no empieza por `oc_sk_` → 422 con mensaje en español; el archivo no cambia.
-7. `port` fuera de 1024–65535 o no entero → 422.
-8. `POST /api/test-key` usa `checks` (mockeado): clave válida → `{"ok": true, "model": ...}`; inválida → `{"ok": false, "error": ...}` sin eco de la clave.
-9. Respuesta de `POST /api/config` que cambia `port` o `token_enabled` → incluye `"restart_required": true`.
-10. `opencode-proxy ui --no-browser` imprime la URL con `#token=` si el token está activado, y sin fragmento si no. Exit 0. Con `webbrowser.open` mockeado, sin `--no-browser` lo llama una vez con esa URL.
-11. `nanobrowser_instructions()` (setup) incluye una línea que menciona **Save key** y explica que sin pulsarlo Nanobrowser da 401. La etiqueta pasa a decir que el valor es el token local del proxy. Hay un test que comprueba ambas cosas.
-12. README: sección nueva "Interfaz web" (`opencode-proxy ui`), y en la tabla de Nanobrowser y en problemas frecuentes (401) la nota de **Save key**. Commit `[NO-TDD]` solo para docs.
-13. Los 21 tests existentes siguen pasando.
+**Ambigüedades resueltas:**
+- A1. El Origin válido para escrituras usa el **puerto en el que escucha el proceso** (en memoria), no el del archivo. Se aceptan `http://127.0.0.1:<p>`, `http://localhost:<p>` y `http://<h>:<p>` para cada `h` de `ALLOWED_HOSTS`.
+- A2. Orden de errores: primero `LocalOnlyGuard` sin cambios (Host → Origin global → token 401). Después, en la ruta: 415 Content-Type → 403 Origin no propio → 422 cuerpo.
+- A3. JSON mal formado, cuerpo que no es un objeto o campos desconocidos → 422. Un valor igual al de memoria no cuenta como cambio (`restart_required` solo es true si port/token_enabled cambian de verdad respecto a memoria).
+- A4. Formato de error: `{"ok": false, "error": "<mensaje en español>", "field": "<campo o null>"}` en 403, 415 y 422.
+- A5. `/api/test-key` responde siempre 200 con `ok` true o false. Timeout de 10 s. Sin clave guardada → `{"ok": false, "error": "No hay clave configurada"}`.
+- A6. `GET /api/config` sin clave → `"api_key": null`.
+- A7. Si la clave o el puerto vienen de variables de entorno o de `.env` (que tienen precedencia), la respuesta incluye `"overridden_by_env": ["api_key", ...]` y la UI avisa de que lo guardado no se aplicará.
+- A8. Archivo: si `config.env` es un symlink, se escribe en su destino (`os.path.realpath`). El directorio se crea con 0700. Usa `os.chmod` en vez de `fchmod` para que funcione en Windows; los tests de modo llevan `skipif` en Windows.
+- A9. Riesgo aceptado y documentado en design: el comando `ui` pasa el token en la URL al abrir el navegador, así que puede verse en `ps` en equipos multiusuario.
 
-Ciclo: una tarea por grupo de criterios, `[RED]` → `[GREEN]` → `[REFACTOR]` opcional, un commit por fase. Sin `--amend` ni force-push.
+**Criterios de aceptación añadidos (se suman a los 13 del 010):**
+14. `Host: evil.example` → rechazo en `GET /ui` y en `GET /api/config`.
+15. `POST /api/config` sin token, con el token activado → 401, y el archivo no cambia.
+16. `api_key` con `\n`, `=`, `"` o espacio interno → 422, y el archivo no cambia (un caso por carácter, parametrizado).
+17. `/ui` incluye las cabeceras `Content-Security-Policy`, `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`. Todas las respuestas de `/api/*` llevan `Cache-Control: no-store`.
+18. Con `caplog`, tras un POST con clave nueva y un `test-key` con httpx lanzando un error, ningún registro contiene la clave ni el token.
+19. Un `config.env` previo con modo 0644 queda en 0600 tras guardar. Si falla la escritura (rename mockeado que lanza), el original queda intacto y no queda ningún temporal.
+20. Tras un POST con clave nueva, la siguiente petición a `/v1/chat/completions` (httpx mockeado) lleva la clave nueva hacia upstream.
+21. Activar el token devuelve `token` con prefijo `ocnb_` una vez; el `GET` posterior no lo incluye.
+22. El criterio 7 (puerto inválido) también comprueba que el archivo no cambia.
+23. README (criterio 12): en el RESULTADO, pega `grep -n "Save key\|opencode-proxy ui" README.md` con al menos 3 líneas (sección de interfaz web, tabla de Nanobrowser y problemas frecuentes del 401).
 
-Tiempo máximo por paso: 5 min de ejecución continua. Si un paso pasa de 5 min, publica latido con avance y sigue.
+## 3. Siguiente
 
-Irreversible, solo con confirmación de Deborah: fusionar, publicar en PyPI, reinstalar o reiniciar el servicio del PC. No toques el `config.env` real de Deborah: los tests usan `OCNB_PROXY_CONFIG_DIR` temporal.
+En este orden: adopción (§1), baseline, corrección de `design.md` con §2 (commit `docs(openspec): ...`), `tasks.md` y especificación delta en `openspec/changes/interfaz-web-config/specs/`. Después, implementación con el TDD Commit Protocol, una tarea por fase y ciclo. No hace falta otra revisión de diseño salvo que cambies algo de lo de arriba: avísalo en un impar y sigue.
 
-Evidencia exigida en el RESULTADO: salida literal de `uv run --extra test pytest` y del reporte del framework (`sdd_report.py --repo . --run-tests`), con la última línea `SDD_REPORT=...`, más `git log --oneline 1bb3cd8..HEAD`.
+Los mensajes impares de avance son breves: una tarea por mensaje como mucho. El RESULTADO final exige la salida literal de `make report RUN_TESTS=1` (o `$SDD_MAKE report RUN_TESTS=1`), `make tdd-verify`, `git log --oneline --reverse 1bb3cd8..HEAD` y el grep del criterio 23. Nada irreversible: sin PyPI, sin fusionar, sin reiniciar el servicio de Deborah, sin force-push.
 
-## Siguiente
-
-Ahora: 011 con `proposal.md` + `design.md` publicados en la rama. Para ahí y espera mi revisión.
-
-FIN mensaje=010 de=claude responde_a=009 main=1bb3cd8fcca7ba35f3c598814b0b15b95ae274bb ts=2026-12-14T15:19:12Z
+FIN mensaje=012 de=claude responde_a=011 main=1bb3cd8fcca7ba35f3c598814b0b15b95ae274bb ts=2026-12-14T15:31:28Z
