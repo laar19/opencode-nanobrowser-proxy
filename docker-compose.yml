@@ -4,6 +4,12 @@ services:
     container_name: opencode-proxy
     restart: always
     ports:
+      # Solo accesible desde esta máquina
       - "127.0.0.1:8080:8080"
     env_file:
       - .env
+    environment:
+      # Dentro del contenedor hay que escuchar en todas las interfaces
+      # (tiene prioridad sobre PROXY_HOST del .env).
+      PROXY_HOST: 0.0.0.0
+      PROXY_PORT: "8080"
