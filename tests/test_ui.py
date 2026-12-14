@@ -541,3 +541,31 @@ def test_api_test_key_rejects_unknown_field(tmp_path, monkeypatch):
         json={"unknown": "x"},
     )
     assert response.status_code == 422
+
+
+def test_ui_page_is_public_with_security_headers(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.get("/ui")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "content-security-policy" in response.headers
+    assert KEY not in response.text
+    assert TOKEN not in response.text
+    assert "sessionStorage" in response.text
+    assert "history.replaceState" in response.text
+
+
+def test_ui_page_rejects_disallowed_host(tmp_path, monkeypatch):
+    app, _, _ = make_ui_client(tmp_path, monkeypatch)
+    client = TestClient(app, base_url="http://evil.example")
+    response = client.get("/ui")
+    assert response.status_code == 403
+
+
+def test_api_errors_have_no_store(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.get("/api/config")
+    assert response.status_code == 401
+    assert response.headers["cache-control"] == "no-store"
