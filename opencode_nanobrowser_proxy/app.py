@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import AsyncGenerator, Callable, Optional
 from urllib.parse import urlsplit
 
@@ -10,9 +11,11 @@ import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 
-from . import __version__
+from . import SERVICE_NAME, UPSTREAM_USER_AGENT, __version__
+from .checks import check_api_key
 from .config import (
     Settings,
     default_config_path,
@@ -25,9 +28,6 @@ from .config import (
 from .session_manager import SessionManager
 
 logger = logging.getLogger("opencode_proxy")
-
-UPSTREAM_USER_AGENT = "opencode-agent/1.0"
-SERVICE_NAME = "OpenCode Go Proxy for Nanobrowser"
 
 # Orígenes permitidos por defecto: extensiones de navegador (Nanobrowser corre
 # como extensión) y páginas servidas desde la propia máquina. Cualquier web
@@ -75,22 +75,21 @@ class LocalOnlyGuard:
       (o una clave ``oc_sk_`` propia) en las rutas que usan la API key.
     """
 
-    def __init__(self, app, settings: Settings):
+    def __init__(self, app, settings_getter):
         self.app = app
-        self.settings = settings
-        self.allowed_hosts = LOOPBACK_HOSTS | {h.lower() for h in settings.allowed_hosts}
+        self.settings_getter = settings_getter
         self.origin_regex = re.compile(DEFAULT_ORIGIN_REGEX)
-        self.extra_origins = {o.rstrip("/") for o in settings.allowed_origins}
 
-    def origin_allowed(self, origin: str) -> bool:
+    def origin_allowed(self, origin: str, settings: Settings) -> bool:
         origin = origin.rstrip("/")
-        if bool(self.origin_regex.match(origin)) or origin in self.extra_origins:
+        extra_origins = {o.rstrip("/") for o in settings.allowed_origins}
+        if bool(self.origin_regex.match(origin)) or origin in extra_origins:
             return True
-        for host in self.settings.allowed_hosts:
+        for host in settings.allowed_hosts:
             host = host.lower()
             if origin in (
-                f"http://{host}:{self.settings.port}",
-                f"https://{host}:{self.settings.port}",
+                f"http://{host}:{settings.port}",
+                f"https://{host}:{settings.port}",
             ):
                 return True
         return False
@@ -100,18 +99,20 @@ class LocalOnlyGuard:
             return await self.app(scope, receive, send)
 
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        settings = self.settings_getter()
+        allowed_hosts = LOOPBACK_HOSTS | {h.lower() for h in settings.allowed_hosts}
 
         host = _host_from_header(headers.get("host", ""))
-        if host not in self.allowed_hosts:
+        if host not in allowed_hosts:
             logger.warning("Petición rechazada: Host no permitido (%r)", headers.get("host"))
             return await self._deny(scope, receive, send, "Host not allowed")
 
         origin = headers.get("origin")
-        if origin is not None and not self.origin_allowed(origin):
+        if origin is not None and not self.origin_allowed(origin, settings):
             logger.warning("Petición rechazada: Origin no permitido (%r)", origin)
             return await self._deny(scope, receive, send, "Origin not allowed")
 
-        token = self.settings.proxy_token
+        token = settings.proxy_token
         if (
             token
             and scope.get("method") != "OPTIONS"
@@ -197,7 +198,7 @@ def create_app(
         expose_headers=["x-opencode-session"],
     )
     # Añadido el último => es el más externo: se ejecuta antes que CORS.
-    app.add_middleware(LocalOnlyGuard, settings=settings)
+    app.add_middleware(LocalOnlyGuard, settings_getter=lambda: app.state.settings)
     # NoStoreAPI es el más externo para cubrir también los rechazos de la guarda.
     app.add_middleware(NoStoreAPI)
 
@@ -257,23 +258,24 @@ def create_app(
         if client_token.startswith("oc_sk_"):
             logger.info("Usando la clave oc_sk_ enviada por el cliente")
             return client_token
-        return settings.api_key
+        return app.state.settings.api_key
 
     @app.get("/")
     @app.get("/health")
     async def health_check():
+        current = app.state.settings
         return {
             "status": "ok",
             "service": SERVICE_NAME,
             "version": __version__,
-            "api_key_configured": bool(settings.api_key),
-            "api_key_masked": mask_key(settings.api_key),
-            "proxy_token_required": bool(settings.proxy_token),
+            "api_key_configured": bool(current.api_key),
+            "api_key_masked": mask_key(current.api_key),
+            "proxy_token_required": bool(current.proxy_token),
             "endpoints": {
-                "chat": settings.chat_endpoint,
-                "models": settings.models_endpoint,
+                "chat": current.chat_endpoint,
+                "models": current.models_endpoint,
             },
-            "default_model": settings.default_model,
+            "default_model": current.default_model,
         }
 
     @app.get("/api/config")
@@ -359,6 +361,10 @@ def create_app(
             return config_error(500, "No se pudo guardar la configuración", None)
 
         new_settings = load_settings(path)
+        if "api_key" in body:
+            app.state.settings = replace(
+                app.state.settings, api_key=new_settings.api_key
+            )
         payload = {
             "ok": True,
             "restart_required": restart_required,
@@ -368,10 +374,68 @@ def create_app(
             payload["token"] = new_token
         return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
+    @app.post("/api/test-key")
+    async def test_api_key(request: Request):
+        guard_error = write_guard_error(request)
+        if guard_error is not None:
+            return guard_error
+        try:
+            body = await request.json()
+        except Exception:
+            return config_error(422, "JSON inválido", None)
+        if not isinstance(body, dict):
+            return config_error(422, "El cuerpo debe ser un objeto JSON", None)
+        unknown = sorted(set(body) - {"api_key"})
+        if unknown:
+            return config_error(
+                422, f"Campo desconocido: {unknown[0]}", unknown[0]
+            )
+
+        current = app.state.settings
+        key = body.get("api_key", current.api_key)
+        if not isinstance(key, str):
+            return config_error(422, "La API key debe ser texto", "api_key")
+        key = key.strip()
+        if not key:
+            return JSONResponse(
+                status_code=200,
+                content={"ok": False, "error": "No hay clave configurada"},
+                headers={"Cache-Control": "no-store"},
+            )
+        if not key.startswith("oc_sk_"):
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "ok": False,
+                    "error": "La clave no tiene el formato esperado",
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
+        try:
+            result = await run_in_threadpool(check_api_key, current, key, 10.0)
+        except Exception:
+            logger.warning("Error probando la clave de OpenCode Go")
+            return JSONResponse(
+                status_code=200,
+                content={"ok": False, "error": "No se pudo probar la clave"},
+                headers={"Cache-Control": "no-store"},
+            )
+        if result.ok:
+            content = {"ok": True, "model": current.default_model}
+        else:
+            content = {"ok": False, "error": result.message}
+        return JSONResponse(
+            status_code=200,
+            content=content,
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.get("/v1/models")
     @app.get("/models")
     async def list_models(request: Request):
         """Reenvía el listado de modelos al endpoint de modelos de OpenCode Go."""
+        current = app.state.settings
         token = get_auth_token(request)
         session_id = request.headers.get("x-opencode-session") or "ses_discovery"
 
@@ -382,10 +446,10 @@ def create_app(
             "Accept": "application/json",
         }
 
-        logger.info("Forwarding GET /models to %s", settings.models_endpoint)
+        logger.info("Forwarding GET /models to %s", current.models_endpoint)
         try:
             upstream_resp = await app.state.http_client.get(
-                settings.models_endpoint, headers=headers
+                current.models_endpoint, headers=headers
             )
             logger.info("Models response from upstream: HTTP %s", upstream_resp.status_code)
             return Response(
@@ -417,6 +481,7 @@ def create_app(
     @app.post("/chat/completions")
     async def chat_completions(request: Request):
         """Reenvía chat completions (streaming SSE o JSON) inyectando x-opencode-session."""
+        current = app.state.settings
         token = get_auth_token(request)
         try:
             body = await request.json()
@@ -430,7 +495,7 @@ def create_app(
         )
         session_id = app.state.session_manager.get_or_create_session(explicit_session, body)
 
-        model_requested = body.get("model", settings.default_model)
+        model_requested = body.get("model", current.default_model)
         is_stream = bool(body.get("stream", False))
 
         logger.info(
@@ -453,7 +518,7 @@ def create_app(
             try:
                 req = client.build_request(
                     "POST",
-                    settings.chat_endpoint,
+                    current.chat_endpoint,
                     headers=upstream_headers,
                     json=body,
                     timeout=httpx.Timeout(connect=15.0, read=120.0, write=30.0, pool=30.0),
@@ -501,7 +566,7 @@ def create_app(
 
         try:
             upstream_resp = await client.post(
-                settings.chat_endpoint,
+                current.chat_endpoint,
                 headers=upstream_headers,
                 json=body,
             )

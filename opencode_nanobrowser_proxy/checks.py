@@ -6,7 +6,7 @@ from typing import Optional
 
 import httpx
 
-from .app import SERVICE_NAME, UPSTREAM_USER_AGENT
+from . import SERVICE_NAME, UPSTREAM_USER_AGENT
 from .config import Settings
 
 
