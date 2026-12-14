@@ -421,7 +421,7 @@ def create_app(
         if not key:
             return JSONResponse(
                 status_code=200,
-                content={"ok": False, "error": "No hay clave configurada"},
+                content={"ok": False, "error": "No API key configured."},
                 headers={"Cache-Control": "no-store"},
             )
         if not key.startswith("oc_sk_"):
@@ -429,7 +429,7 @@ def create_app(
                 status_code=200,
                 content={
                     "ok": False,
-                    "error": "La clave no tiene el formato esperado",
+                    "error": "The key does not have the expected format.",
                 },
                 headers={"Cache-Control": "no-store"},
             )
@@ -437,10 +437,10 @@ def create_app(
         try:
             result = await run_in_threadpool(check_api_key, current, key, 10.0)
         except Exception:
-            logger.warning("Error probando la clave de OpenCode Go")
+            logger.warning("Error testing the OpenCode Go key")
             return JSONResponse(
                 status_code=200,
-                content={"ok": False, "error": "No se pudo probar la clave"},
+                content={"ok": False, "error": "Could not test the key."},
                 headers={"Cache-Control": "no-store"},
             )
         if result.ok:
