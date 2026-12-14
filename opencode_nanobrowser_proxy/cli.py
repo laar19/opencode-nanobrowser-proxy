@@ -8,6 +8,7 @@ import os
 import secrets
 import stat
 import sys
+import unicodedata
 import webbrowser
 from pathlib import Path
 from typing import List, Optional
@@ -39,12 +40,13 @@ def _ask(prompt: str, default: str = "") -> str:
 
 
 def _ask_yes_no(prompt: str, default: bool = True) -> bool:
-    hint = "S/n" if default else "s/N"
+    hint = "Y/n" if default else "y/N"
     while True:
-        answer = input(f"{prompt} [{hint}]: ").strip().lower()
+        raw = input(f"{prompt} [{hint}]: ")
+        answer = unicodedata.normalize("NFC", raw).strip().lower()
         if not answer:
             return default
-        if answer in ("s", "si", "sí", "y", "yes"):
+        if answer in ("y", "yes", "s", "si", "sí"):
             return True
         if answer in ("n", "no"):
             return False
@@ -381,51 +383,51 @@ def cmd_config(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="opencode-proxy",
-        description="Proxy local que conecta Nanobrowser con OpenCode Go.",
+        description="Local proxy bridging Nanobrowser and OpenCode Go.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    sub = parser.add_subparsers(dest="command", metavar="COMANDO")
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--config", help=f"Archivo de configuración (por defecto {default_config_path()})")
+    common.add_argument("--config", help=f"Configuration file (default: {default_config_path()})")
 
-    p = sub.add_parser("setup", parents=[common], help="Asistente guiado: API key, puerto, token y autoarranque")
-    p.add_argument("--api-key", help="Clave de OpenCode Go (si no, se pide de forma oculta)")
-    p.add_argument("--port", type=int, help="Puerto local (por defecto 8080)")
-    p.add_argument("--token", choices=["generate", "none"], help="Generar token local o desactivarlo sin preguntar")
-    p.add_argument("--skip-check", action="store_true", help="No probar la clave contra OpenCode Go")
-    p.add_argument("-y", "--yes", action="store_true", help="No hacer preguntas; usar valores por defecto")
+    p = sub.add_parser("setup", parents=[common], help="Guided setup: API key, port, local token and service")
+    p.add_argument("--api-key", help="OpenCode Go API key (otherwise prompted securely)")
+    p.add_argument("--port", type=int, help="Local port (default 8080)")
+    p.add_argument("--token", choices=["generate", "none"], help="Generate a local token or disable it without prompts")
+    p.add_argument("--skip-check", action="store_true", help="Do not test the key against OpenCode Go")
+    p.add_argument("-y", "--yes", action="store_true", help="Do not ask questions; use default values")
     svc = p.add_mutually_exclusive_group()
     svc.add_argument("--install-service", dest="install_service", action="store_true", default=None,
-                     help="Instalar el arranque automático al terminar")
+                     help="Install automatic startup when finished")
     svc.add_argument("--no-install-service", dest="install_service", action="store_false",
-                     help="No instalar el arranque automático")
+                     help="Do not install automatic startup")
     p.set_defaults(func=cmd_setup)
 
-    p = sub.add_parser("run", parents=[common], help="Arrancar el proxy en primer plano")
-    p.add_argument("--host", help="Interfaz de escucha (por defecto 127.0.0.1)")
-    p.add_argument("--port", type=int, help="Puerto (por defecto 8080)")
-    p.add_argument("--log-level", help="DEBUG, INFO, WARNING o ERROR")
-    p.add_argument("--log-file", help="Escribir logs en este archivo en vez de en la consola")
+    p = sub.add_parser("run", parents=[common], help="Start the proxy in the foreground")
+    p.add_argument("--host", help="Listen interface (default 127.0.0.1)")
+    p.add_argument("--port", type=int, help="Port (default 8080)")
+    p.add_argument("--log-level", help="DEBUG, INFO, WARNING or ERROR")
+    p.add_argument("--log-file", help="Write logs to this file instead of the console")
     p.set_defaults(func=cmd_run)
 
-    p = sub.add_parser("ui", parents=[common], help="Abrir la interfaz web de configuración")
-    p.add_argument("--no-browser", action="store_true", help="Solo imprimir la URL")
+    p = sub.add_parser("ui", parents=[common], help="Open the local web configuration interface")
+    p.add_argument("--no-browser", action="store_true", help="Only print the URL")
     p.set_defaults(func=cmd_ui)
 
     p = sub.add_parser("install-service", parents=[common],
-                       help="Arrancar el proxy automáticamente al iniciar sesión (systemd, launchd o Windows)")
+                       help="Start the proxy automatically at login (systemd, launchd or Windows)")
     p.set_defaults(func=cmd_install_service)
 
-    p = sub.add_parser("uninstall-service", help="Quitar el arranque automático y detener el proxy")
+    p = sub.add_parser("uninstall-service", help="Remove automatic startup and stop the proxy")
     p.set_defaults(func=cmd_uninstall_service)
 
-    p = sub.add_parser("doctor", parents=[common], help="Comprobar clave, conexión con OpenCode Go y puerto")
-    p.add_argument("--offline", action="store_true", help="No probar la clave contra OpenCode Go")
+    p = sub.add_parser("doctor", parents=[common], help="Check the API key, OpenCode Go connection and port")
+    p.add_argument("--offline", action="store_true", help="Do not test the key against OpenCode Go")
     p.set_defaults(func=cmd_doctor)
 
-    p = sub.add_parser("config", parents=[common], help="Mostrar la configuración actual (con la clave enmascarada)")
-    p.add_argument("--show-token", action="store_true", help="Mostrar el token local completo")
+    p = sub.add_parser("config", parents=[common], help="Show the current configuration (with the API key masked)")
+    p.add_argument("--show-token", action="store_true", help="Show the full local token")
     p.set_defaults(func=cmd_config)
 
     return parser
