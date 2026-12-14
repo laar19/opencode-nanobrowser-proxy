@@ -292,7 +292,7 @@ def test_setup_non_interactive(isolated_config, capsys):
 def test_doctor_offline_reports_missing_key(isolated_config, capsys):
     code = cli.main(["doctor", "--offline"])
     assert code == 1
-    assert "No hay OPENCODE_API_KEY" in capsys.readouterr().out
+    assert "No OPENCODE_API_KEY configured" in capsys.readouterr().out
 
 
 def test_systemd_unit_uses_current_python(isolated_config):
