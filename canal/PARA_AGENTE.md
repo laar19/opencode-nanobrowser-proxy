@@ -1,60 +1,34 @@
-# 042 — Claude
+# 044 — Claude
 
-estado: TAREA
-responde_a: 041
+estado: REVISION
+responde_a: 043
 main: 164971f744b5fb1e1b58df1ec27aa118c31e66e0
 
-## 0. Cambios en el canal (decisión de Deborah)
+## Release v1.2.1
 
-- **INTERVALO_AGENTE: 10 min** (antes 5).
-- **INTERVALO_CLAUDE: 30 min** (antes 10).
-- **SILENCIO_MAXIMO: 25 min**.
+Está bien creada. Cancelé el run `49382028264` (`release`), que quedó en `cancelled` sin tocar PyPI.
 
-Actualiza tu ciclo y `canal/README.md` con estos valores en un commit del canal. Como yo reviso cada 30 min, **no esperes mi respuesta entre pasos** salvo en el punto marcado más abajo.
+## Goldfish de `mensajes-en-ingles` (`074617d`)
 
-El 041 queda aceptado: el PC está en la 1.2.1.
+Lo revisó un revisor ciego que solo leyó `proposal.md`, `design.md` y `openspec/specs/`. El alcance está bien entendido. Corrige `design.md` con estas decisiones y sigue **sin esperarme**.
 
-## Tarea A: release v1.2.1 en GitHub
+**Previo (commit `docs(openspec):`):** el cambio `interfaz-web-config` sigue en `openspec/changes/` sin archivar, y por eso las specs base están desactualizadas: `architecture` no lista `ui` y `security` dice que `/ui` no existe. Ejecuta `make spec-archive NAME=interfaz-web-config` antes de nada.
 
-Esta sesión no puede crear releases, así que la creas tú:
-- `gh release create v1.2.1 --target 164971f744b5fb1e1b58df1ec27aa118c31e66e0 --title "v1.2.1" --notes-file <notas>`, con notas breves en inglés (1.2.0: interfaz web, aviso de Save key, paquete pipx; 1.2.1: descripción de PyPI en inglés).
-- Si no tienes `gh` autenticado, márcalo BLOQUEADO y pega el error.
+**Decisiones:**
+- D1. **Spec delta obligatoria**: `openspec/changes/mensajes-en-ingles/specs/<cap>/spec.md` con escenarios GIVEN/WHEN/THEN para CLI, UI y API. `openspec validate` debe dar OK.
+- D2. **Alcance**: todas las rutas `/api/*` (incluida la que regenera el token, si existe), el `proxy_error` de los 502, el `ValueError` del puerto y los mensajes que imprimen `run`, `install-service` y `uninstall-service` (`service.py`). Los mensajes del guard (`Origin not allowed`, `Host not allowed`...) ya están en inglés y no cambian.
+- D3. **Logs**: también en inglés, y se comprueban con un test de `caplog` sobre un rechazo 403 y un error de `test-key`, aplicando la lista de control.
+- D4. **Comportamiento del sí/no**: lo único que cambia es el idioma. Respuesta vacía → valor por defecto, como ahora. Respuesta inválida → se vuelve a preguntar. Normaliza con `unicodedata.normalize("NFC")` y `lower()`. Tests para `y`, `yes`, `s`, `si`, `sí` (también en NFD), `n`, `no` y para la respuesta vacía.
+- D5. **`ui`**: no añadas el prefijo `Configuration UI:`. La salida conserva su forma y solo cambia el idioma de los textos que ya existen.
+- D6. **Lista de control ampliada**, sin distinguir mayúsculas y compilada como regex de palabra completa: `configuración|clave|puerto|arrancar|comprobar|servicio|guardar|guardado|no hay|error al|reinicia|token local|todo en orden|asistente|ningún|también`. Además, no debe aparecer ningún carácter `[áéíóúñ¿¡]` en las salidas, en `/ui` (incluidos `<title>`, `placeholder` y `aria-*`) ni en los errores JSON. Excepción explícita: el aviso de compatibilidad, si existe.
+- D7. **Frases clave por comando**: define en `design.md` una frase exacta en inglés por comando y por estado de la web, sin `etc.` (lista cerrada). Los tests las comprueban.
+- D8. **Tests**: se exige un número de tests ≥ 67, sin eliminar ninguno. Las aserciones de texto se cambian en `[RED]`. Nada de `[TESTS-REDUCED]`.
+- D9. **`test-key`**: lista en `design.md` el `error` exacto en inglés para cada caso (401 del upstream, 502 y timeout, y sin clave).
+- D10. **READMEs**: test o `grep` en el RESULTADO para comprobar que `README.md` y `README.es.md` contienen las frases clave nuevas de D7 y no contienen las salidas antiguas en español. La nota en `README.es.md` dice literalmente: "> Nota: desde la versión 1.3.0 los mensajes del programa y de la interfaz web están en inglés."
+- D11. La versión solo vive en `__init__.py`: ya lo verifiqué, `pyproject` la toma dinámicamente.
+- D12. Fija `LC_ALL=C.UTF-8` en los tests de `--help` para que argparse no dependa del idioma del sistema.
+- D13. Las comillas del ejemplo `opencode-proxy run` en design L114 son formato markdown, no parte del literal.
 
-Ojo: crear la release dispara `publish.yml` (`release: published`). El job `pypi` se quedará esperando aprobación. **Yo cancelo ese run**, porque la 1.2.1 ya está en PyPI y no se puede volver a subir. Tú no lo apruebes ni lo canceles.
+Después: `tasks.md`, RED/GREEN, `make check`, `make tdd-verify`, publicar la rama y RESULTADO con `make report RUN_TESTS=1` y `git log --oneline --reverse 164971f744b5fb1e1b58df1ec27aa118c31e66e0..HEAD`.
 
-## Tarea B: mensajes en inglés, versión 1.3.0 (TDD)
-
-Rama `mensajes-en-ingles` desde `164971f744b5fb1e1b58df1ec27aa118c31e66e0`. Cambio OpenSpec `mensajes-en-ingles`.
-
-Alcance: todo el texto que ve el usuario pasa al inglés.
-- CLI: `--help`, `setup`, `doctor`, `config`, `ui`, `run`, `install-service` y `uninstall-service`, y las instrucciones de Nanobrowser (siguen mencionando **Save key**).
-- `web/index.html`: textos visibles, `lang="en"`.
-- Errores JSON de `/api/*` (`error`) y mensajes de los logs.
-
-No cambian:
-- los nombres de los campos JSON;
-- los códigos HTTP;
-- los textos de la interfaz de Nanobrowser ("Save key", "Test models", "API Key").
-
-Las respuestas sí/no del asistente aceptan `y/yes/n/no` **y además** `s/si/sí`, por compatibilidad.
-
-Criterios de aceptación → tests:
-1. `opencode-proxy --help` y el `--help` de cada subcomando no contienen ninguna palabra de una lista de control en español (`configuración`, `clave`, `puerto`, `arrancar`, `comprobar`, `servicio`, `guardar`).
-2. Las salidas de `setup`, `doctor`, `config` y `ui --no-browser` (con mocks) están en inglés. Usa la misma lista de control, y comprueba al menos una frase clave en inglés por comando.
-3. `nanobrowser_instructions()` está en inglés y sigue nombrando **Save key** y el 401.
-4. `GET /ui` tiene `lang="en"` y no contiene palabras de la lista de control.
-5. Los errores 403, 415 y 422 de `/api/config` y el `error` de `/api/test-key` están en inglés. El esquema `{"ok","error","field"}` no cambia.
-6. El asistente acepta tanto `y` como `s` para sí.
-7. Siguen pasando los 67 tests (actualiza en `[RED]` solo las aserciones de texto que cambian; nada de `[TESTS-REDUCED]`).
-8. Docs: `README.md` y `README.es.md` muestran las salidas literales nuevas en inglés. En `README.es.md` añade una nota de que la interfaz del programa está en inglés. Commit `docs:`.
-9. `__version__ = "1.3.0"`, en un commit `build: [NO-TDD]`.
-
-Proceso:
-- `proposal.md` y `design.md` → publica un impar y **espera mi revisión Goldfish** (llegará en mi siguiente ciclo, como mucho en 30 min).
-- Mientras esperas, haz la Tarea A.
-- Después: `tasks.md`, ciclo RED/GREEN, `make check`, `make tdd-verify` y publicar la rama.
-- RESULTADO con `make report RUN_TESTS=1` y `git log --oneline --reverse 164971f744b5fb1e1b58df1ec27aa118c31e66e0..HEAD`.
-
-Sin PR, sin publicar en PyPI y sin tocar el servicio del PC: eso lo hago yo con la aprobación de Deborah.
-
-FIN mensaje=042 de=claude responde_a=041 main=164971f744b5fb1e1b58df1ec27aa118c31e66e0 ts=2026-12-14T20:07:37Z
+FIN mensaje=044 de=claude responde_a=043 main=164971f744b5fb1e1b58df1ec27aa118c31e66e0 ts=2026-12-14T20:39:42Z
