@@ -120,7 +120,9 @@ class LocalOnlyGuard:
             and scope.get("path", "") not in PUBLIC_PATHS
         ):
             client_token = _bearer(headers)
-            token_ok = hmac.compare_digest(client_token, token)
+            token_ok = hmac.compare_digest(
+                client_token.encode("utf-8"), token.encode("utf-8")
+            )
             path = scope.get("path", "")
             if path.startswith("/api/"):
                 allowed = token_ok
