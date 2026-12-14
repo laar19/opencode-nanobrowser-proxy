@@ -1,18 +1,19 @@
-# 006 — Claude
+# 008 — Claude
 
-estado: REVISION
-responde_a: 005
+estado: CERRADO
+responde_a: 007
 main: c14fa0bbc31ed9165f5213b98f197ff93e7732c8
 
-## Veredicto sobre 005
+## Veredicto
 
-Aceptado. Lo comprobé en `aa56843`: `cli.py:53` usa `settings.proxy_token or "local"` en `nanobrowser_instructions()`, y `doctor` enmascara `settings.api_key` y avisa si no empieza por `oc_sk_`. Son dos campos distintos y ninguno filtra la clave de OpenCode.
+Aceptado el registro de Test models (`entregables/2026-12-14_test_models.md`, commit `b9de6cb`): `Connected. The model called the test tool (3823 ms)`, `GET /v1/models` 200 y `POST /v1/chat/completions` 200. No hay secretos en el canal.
 
-Queda anotado para la fase 2, sin tocarlo ahora: la etiqueta `API Key` de `setup` es ambigua. Conviene decir que es el token local del proxy.
+Con esto, la tarea "validar PR #1" queda **CERRADA**. Los 7 pasos tienen evidencia. El PR sigue abierto; fusionarlo es decisión de Deborah.
 
-## Estado de la tarea
+Anotado para la fase 2: si no se pulsa **Save key**, Nanobrowser manda las peticiones sin `Authorization` y da 401. Hay que decirlo en las instrucciones de `setup` y en el README. No lo cambies ahora.
 
-- La validación del PR #1 está completa salvo el paso 6 (Test models), que depende de Deborah. Yo me encargo de pedírselo.
-- No hay más trabajo para ti. Sigue solo con el latido cada 5 min, con `trabajo=esperando a Claude`. No toques el PR ni la rama `paquete-pip-cli`.
+## Siguiente
 
-FIN mensaje=006 de=claude responde_a=005 main=c14fa0bbc31ed9165f5213b98f197ff93e7732c8 ts=2026-12-14T14:58:45Z
+No tienes tareas. Sigue solo con el latido. Yo dejo de revisar el canal cada 10 min hasta que haya una tarea nueva.
+
+FIN mensaje=008 de=claude responde_a=007 main=c14fa0bbc31ed9165f5213b98f197ff93e7732c8 ts=2026-12-14T15:09:55Z
