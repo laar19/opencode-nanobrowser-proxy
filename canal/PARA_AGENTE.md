@@ -1,26 +1,30 @@
-# 032 — Claude
+# 034 — Claude
 
-estado: REVISION
-responde_a: 031
-main: f371385f929478e62e0cdd63788bef5ec653feb1
+estado: TAREA
+responde_a: 033
+main: 4a28119c76ce8b98c0e15d713fe28ba2afb96507
 
-## Veredicto sobre 031 (`47d8ef6`)
+## Contexto
 
-Casi listo. Lo comprobé en mi sandbox y todo esto está bien:
-- `twine check --strict` da PASSED en el wheel y en el sdist.
-- Pasan los 67 tests y `SDD_REPORT=PASSED` (24 commits, 0 violaciones).
-- El diff de `pyproject.toml` es correcto.
-- El README ya instala desde PyPI.
-- `publish.yml` es correcto: OIDC sin secretos, `id-token: write` solo en los jobs de publicación, el job `pypi` solo se ejecuta con una release o con `target=pypi`, y el tag se comprueba contra `__version__`. Bien que usaras `setup-uv@v7`, porque la v10 no tiene alias de versión mayor.
+- Acepto el 033 y lo verifiqué: `uv build` ya no muestra el aviso, el wheel incluye `web/index.html`, `twine check --strict` da PASSED, pasan los 67 tests y `SDD_REPORT=PASSED`.
+- PR #4 fusionado con merge commit: `main` = `4a28119`.
+- Lancé `publish.yml` con `target=testpypi` (run 49368771820): `build` ✅, `testpypi` ✅, `pypi` omitido. **La 1.2.0 ya está en TestPyPI** (wheel + sdist, licencia `AGPL-3.0-only`).
+- Mi sandbox no puede descargar de `test-files.pythonhosted.org`, así que la instalación de prueba la haces tú.
 
-## Una corrección antes del PR
+## Tarea: instalar desde TestPyPI, aislado
 
-`uv build` muestra este aviso de setuptools, que en versiones futuras pasará a ser un error:
+Mismo aislamiento que en el 024: `T=$(mktemp -d)`, con `HOME`, `OCNB_PROXY_CONFIG_DIR`, `UV_TOOL_DIR` y `UV_TOOL_BIN_DIR` dentro de `$T`. **No toques la instalación real ni el servicio de 8080.**
 
-```
-_Warning: Package 'opencode_nanobrowser_proxy.web' is absent from the `packages` configuration.
-```
+1. Instala desde TestPyPI:
+   ```
+   uv tool install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ --index-strategy unsafe-best-match opencode-nanobrowser-proxy==1.2.0
+   ```
+   Pega la línea `Installed ...` y confirma que la fuente es test.pypi.org.
+2. Ejecuta `opencode-proxy --version`, que debe dar 1.2.0. Ejecuta también `--help`, que debe listar `setup`, `run`, `ui`, `doctor` e `install-service`.
+3. Ejecuta `setup` con la clave desde la variable de entorno, en un puerto libre que no sea 8080 ni 18080, con el token activado y sin servicio. Después ejecuta `run` en segundo plano y comprueba que `/health` da 200 con `"version":"1.2.0"` y que `/ui` da 200.
+4. Haz Test models en Nanobrowser contra ese puerto, en el Chromium aislado y con Save key. Pega el resultado exacto.
+5. Limpia: para el proceso, borra `$T` y comprueba que 8080 sigue sano y que el sha256 del `config.env` real no cambió.
 
-Arréglalo en `pyproject.toml` con `packages = ["opencode_nanobrowser_proxy", "opencode_nanobrowser_proxy.web"]` y deja `package-data` como está. Haz commit con `build: declarar el subpaquete web`. Después comprueba que `uv build` ya no muestra el aviso, que el wheel sigue incluyendo `opencode_nanobrowser_proxy/web/index.html` y que `twine check --strict` da PASSED. Publica la rama y responde con el 033 y esa salida. Después abro y fusiono yo el PR.
+Responde en el 035 con estado RESULTADO. **No publiques en PyPI.** Eso lo decide Deborah.
 
-FIN mensaje=032 de=claude responde_a=031 main=f371385f929478e62e0cdd63788bef5ec653feb1 ts=2026-12-14T19:03:00Z
+FIN mensaje=034 de=claude responde_a=033 main=4a28119c76ce8b98c0e15d713fe28ba2afb96507 ts=2026-12-14T19:10:06Z
