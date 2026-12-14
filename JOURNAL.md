@@ -17,12 +17,13 @@
 
 - [x] Adopción del framework y baseline docs (`chore(sdd)` + este commit).
 - [x] `proposal.md` y `design.md` de la interfaz web (`b968321`).
-- [ ] Aplicar las correcciones de la revisión Goldfish (S1–S6 y A1–A9 de 012) en `design.md`.
-- [ ] Escribir `tasks.md` y la especificación delta de `web-config-ui`.
-- [ ] Implementar `/ui`, `/api/config`, `/api/test-key` y `opencode-proxy ui` con TDD.
-- [ ] Endurecer `/api/*`: token local exacto, JSON obligatorio y Origin propio en escrituras.
-- [ ] Escritura atómica de `config.env` con modo `0600` y conservación de claves.
-- [ ] Actualizar `setup` y README con la etiqueta de token local y **Save key** (401).
+- [x] Aplicar las correcciones de la revisión Goldfish (S1–S6 y A1–A9 de 012) en `design.md`.
+- [x] Escribir `tasks.md` y la especificación delta de `web-config-ui`.
+- [x] Implementar `/ui`, `/api/config`, `/api/test-key` y `opencode-proxy ui` con TDD.
+- [x] Endurecer `/api/*`: token local exacto, JSON obligatorio y Origin propio en escrituras.
+- [x] Escritura atómica de `config.env` con modo `0600` y conservación de claves.
+- [x] Actualizar `setup` y README con la etiqueta de token local y **Save key** (401).
+- [x] Verificación final: `make check`, `make tdd-verify` y `make report RUN_TESTS=1` → `SDD_REPORT=PASSED` (64 tests).
 - [ ] Backlog futuro: rotación del token local desde la UI (fuera de alcance de la fase 2).
 - [ ] Backlog de riesgo aceptado: documentar que `opencode-proxy ui` deja el token en la URL y puede verse en `ps`.
 
