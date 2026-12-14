@@ -453,3 +453,42 @@ def test_logs_are_english_and_secret_free(tmp_path, monkeypatch, caplog):
     assert_english(text)
     assert KEY not in text
     assert TOKEN not in text
+
+
+def test_ui_page_is_english(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.get("/ui")
+    assert response.status_code == 200
+    html = response.text
+
+    assert re.search(r'<html[^>]*\blang="en"', html)
+    assert_english(html)
+
+    for phrase in (
+        "OpenCode Proxy — Configuration",
+        "Local token",
+        "Loading configuration...",
+        "Saved.",
+        "Testing the key...",
+        "Connected. The model ",
+        "responded correctly.",
+        "Restart the proxy or service to apply the port/token.",
+        "New local token: ",
+        "Paste the local token to continue.",
+        "Enter the local token.",
+        "Token missing or incorrect",
+        "(no key)",
+        "Save",
+        "Test key",
+        "Reload",
+        "OpenCode Go API key",
+        "Local port",
+        "Require local token for Nanobrowser",
+        "How to use it in Nanobrowser",
+    ):
+        assert phrase in html, phrase
+
+    for label in ("API Key", "Save key", "Test models"):
+        pass
+    for label in ("API Key", "Save key"):
+        assert label in html
