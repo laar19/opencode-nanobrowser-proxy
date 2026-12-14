@@ -1,4 +1,6 @@
 import json
+import os
+import stat
 
 import pytest
 from fastapi.testclient import TestClient
@@ -49,6 +51,14 @@ def auth(token=TOKEN):
     return {"Authorization": f"Bearer {token}"}
 
 
+def write_headers():
+    return {
+        **auth(),
+        "Origin": "http://127.0.0.1:8080",
+        "Content-Type": "application/json",
+    }
+
+
 def test_api_config_requires_token(tmp_path, monkeypatch):
     _, client, _ = make_ui_client(tmp_path, monkeypatch)
     response = client.get("/api/config")
@@ -93,3 +103,168 @@ def test_api_config_reports_env_override(tmp_path, monkeypatch):
     data = response.json()
     assert data["port"] == 9090
     assert "port" in data["overridden_by_env"]
+
+
+def test_post_config_saves_key_and_preserves_other_keys(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(
+        tmp_path,
+        monkeypatch,
+        config_values={"DEFAULT_MODEL": "deepseek-v4.1-flash", "LOG_LEVEL": "DEBUG"},
+    )
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["ok"] is True
+    assert data["restart_required"] is False
+    assert data["config"]["api_key"] == "oc_sk_***7890"
+
+    content = path.read_text()
+    assert "OPENCODE_API_KEY=oc_sk_new_key_1234567890\n" in content
+    assert "DEFAULT_MODEL=deepseek-v4.1-flash\n" in content
+    assert "LOG_LEVEL=DEBUG\n" in content
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(
+    "bad_key",
+    [
+        "oc_sk_bad\nkey",
+        "oc_sk_bad=key",
+        'oc_sk_bad"key',
+        "oc_sk_bad key",
+    ],
+)
+def test_post_config_rejects_key_injection(tmp_path, monkeypatch, bad_key):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"api_key": bad_key},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["ok"] is False
+    assert path.read_text() == before
+
+
+@pytest.mark.parametrize("bad_port", [1023, 65536, "8080", True, 8080.5])
+def test_post_config_rejects_invalid_port(tmp_path, monkeypatch, bad_port):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"port": bad_port},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["ok"] is False
+    assert path.read_text() == before
+
+
+def test_post_config_restart_required_only_on_real_change(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.post("/api/config", headers=write_headers(), json={"port": 9090})
+    assert response.status_code == 200
+    assert response.json()["restart_required"] is True
+
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.post("/api/config", headers=write_headers(), json={"port": 8080})
+    assert response.status_code == 200
+    assert response.json()["restart_required"] is False
+
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.post("/api/config", headers=write_headers(), json={"token_enabled": False})
+    assert response.status_code == 200
+    assert response.json()["restart_required"] is True
+
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.post("/api/config", headers=write_headers(), json={"token_enabled": True})
+    assert response.status_code == 200
+    assert response.json()["restart_required"] is False
+
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"api_key": "oc_sk_other_key_1234567890"},
+    )
+    assert response.status_code == 200
+    assert response.json()["restart_required"] is False
+
+
+def test_post_config_generates_token_once(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(
+        tmp_path,
+        monkeypatch,
+        config_values={"PROXY_TOKEN": ""},
+    )
+    response = client.post(
+        "/api/config",
+        headers={"Origin": "http://127.0.0.1:8080", "Content-Type": "application/json"},
+        json={"token_enabled": True},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    token = data.get("token")
+    assert token is not None
+    assert token.startswith("ocnb_")
+    assert f"PROXY_TOKEN={token}\n" in path.read_text()
+
+    later = client.get("/api/config")
+    assert later.status_code in (200, 401)
+    assert token not in later.text
+
+
+def test_post_config_atomic_failure_preserves_original(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    original = path.read_text()
+
+    def boom(*args, **kwargs):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("opencode_nanobrowser_proxy.config.os.replace", boom)
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 500, response.text
+    assert path.read_text() == original
+    assert not list(path.parent.glob(".config.*.tmp"))
+
+
+def test_post_config_follows_symlink(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir()
+    target = cfg_dir / "real.env"
+    link = cfg_dir / "config.env"
+    write_config_file(
+        target,
+        {"OPENCODE_API_KEY": KEY, "PROXY_TOKEN": TOKEN, "PROXY_PORT": "8080"},
+    )
+    link.symlink_to(target.name)
+
+    monkeypatch.setenv("OCNB_PROXY_CONFIG_DIR", str(cfg_dir))
+    monkeypatch.chdir(tmp_path)
+    for key in ("OPENCODE_API_KEY", "PROXY_TOKEN", "PROXY_PORT", "PROXY_HOST"):
+        monkeypatch.delenv(key, raising=False)
+
+    settings = load_settings(link)
+    app = create_app(settings)
+    client = TestClient(app, base_url="http://127.0.0.1:8080")
+
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        json={"api_key": "oc_sk_symlink_key_1234567890"},
+    )
+    assert response.status_code == 200, response.text
+    assert "OPENCODE_API_KEY=oc_sk_symlink_key_1234567890\n" in target.read_text()
+    assert link.is_symlink()
+    if os.name == "posix":
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
