@@ -60,7 +60,12 @@ Este proxy actúa como un puente de compatibilidad transparente:
 Requisitos: Python 3.9+ y [pipx](https://pipx.pypa.io/) (o `uv`). `pipx` instala el proxy en su propio entorno aislado y deja el comando `opencode-proxy` disponible en tu terminal.
 
 ```bash
-# 1. Instalar (desde GitHub; cuando esté en PyPI bastará con `pipx install opencode-nanobrowser-proxy`)
+# 1. Instalar desde PyPI:
+pipx install opencode-nanobrowser-proxy
+# o con uv:
+uv tool install opencode-nanobrowser-proxy
+
+# Alternativa (última versión desde GitHub):
 pipx install git+https://github.com/laar19/opencode-nanobrowser-proxy.git
 # o con uv:
 uv tool install git+https://github.com/laar19/opencode-nanobrowser-proxy.git
@@ -225,4 +230,4 @@ Hemos abierto el **Issue oficial [#367](https://github.com/nanobrowser/nanobrows
 
 ## 10. Licencia
 
-Este proyecto está distribuido bajo los términos de la licencia **GNU Affero General Public License v3.0 (AGPL-3.0)**. Consulta el archivo [LICENSE](LICENSE) para más información.
+Este proyecto está distribuido bajo los términos de la licencia **GNU Affero General Public License v3.0 (AGPL-3.0)**. Consulta el archivo [LICENSE](https://github.com/laar19/opencode-nanobrowser-proxy/blob/main/LICENSE) para más información.
