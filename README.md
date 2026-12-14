@@ -1,19 +1,21 @@
+**English** · [Español](https://github.com/laar19/opencode-nanobrowser-proxy/blob/main/README.es.md)
+
 # OpenCode Go Compatibility Proxy for Nanobrowser
 
-Un proxy local ligero, robusto y multiplataforma (Windows, Linux y macOS), instalable con `pipx`, diseñado para conectar la extensión de navegación **[Nanobrowser](https://github.com/nanobrowser/nanobrowser)** con tu suscripción de **[OpenCode Go](https://opencode.ai/docs/go/)**, permitiendo utilizar modelos como `deepseek-v4.1-flash` para tareas de navegación autónoma web.
+A lightweight, robust and cross-platform local proxy (Windows, Linux and macOS), installable with `pipx`, designed to connect the **[Nanobrowser](https://github.com/nanobrowser/nanobrowser)** browser extension to your **[OpenCode Go](https://opencode.ai/docs/go/)** subscription, allowing you to use models such as `deepseek-v4.1-flash` for autonomous web browsing tasks.
 
 ---
 
-## 1. Contexto: ¿Por qué fue necesario desarrollar esta solución?
+## 1. Context: Why was this solution necessary?
 
-Al intentar conectar Nanobrowser directamente a OpenCode Go como un proveedor OpenAI genérico, surgen tres problemas arquitectónicos que impiden el funcionamiento directo:
+When trying to connect Nanobrowser directly to OpenCode Go as a generic OpenAI provider, three architectural problems prevent direct operation:
 
-### A. Requisito obligatorio de `x-opencode-session` (Error 400)
-OpenCode Go está optimizado para flujos de agentes y reutilización de caché de contexto (*prompt caching*). Por ello, exige obligatoriamente que cada petición incluya la cabecera HTTP:
+### A. Mandatory `x-opencode-session` requirement (Error 400)
+OpenCode Go is optimized for agent workflows and context cache reuse (*prompt caching*). It therefore requires every request to include the HTTP header:
 ```http
-x-opencode-session: ses_<identificador_de_sesion>
+x-opencode-session: ses_<session_identifier>
 ```
-Si esta cabecera no se envía, OpenCode Go rechaza la solicitud de inmediato antes de procesar el modelo o las herramientas:
+If this header is not sent, OpenCode Go rejects the request immediately before processing the model or the tools:
 ```json
 HTTP 400 Bad Request
 {
@@ -24,143 +26,143 @@ HTTP 400 Bad Request
   }
 }
 ```
-**Limitación en Nanobrowser:** La interfaz de configuración de proveedores OpenAI compatibles de Nanobrowser únicamente permite ingresar `Server address (Base URL)`, `API Key` y `Model Name`. No dispone de campos para configurar cabeceras HTTP personalizadas.
+**Limitation in Nanobrowser:** Nanobrowser's OpenAI-compatible provider configuration UI only allows entering `Server address (Base URL)`, `API Key` and `Model Name`. It has no fields for configuring custom HTTP headers.
 
-### B. Rutas divididas (*Endpoint Path Mismatch* y Error 404)
-El SDK de OpenAI utilizado por Nanobrowser (`@ai-sdk/openai`) asume que todas las rutas cuelgan de un prefijo común:
+### B. Split routes (*Endpoint Path Mismatch* and Error 404)
+The OpenAI SDK used by Nanobrowser (`@ai-sdk/openai`) assumes that all routes hang from a common prefix:
 * Chat Completions: `${baseURL}/chat/completions`
-* Listado de modelos: `${baseURL}/models`
-* Metadatos del modelo: `${baseURL}/models/${modelId}`
+* Model listing: `${baseURL}/models`
+* Model metadata: `${baseURL}/models/${modelId}`
 
-Sin embargo, en OpenCode Go los endpoints oficiales documentados están desacoplados:
+However, in OpenCode Go the documented official endpoints are decoupled:
 * **Chat Completions:** `https://opencode.ai/inference/go/openai/v1/chat/completions`
-* **Listado de Modelos:** `https://opencode.ai/inference/go/v1/models`
+* **Model listing:** `https://opencode.ai/inference/go/v1/models`
 
-Un cliente estándar que apunte a una sola URL base terminará concatenando rutas inválidas y recibiendo errores `404 Not Found`.
+A standard client pointing to a single base URL will end up concatenating invalid paths and receiving `404 Not Found` errors.
 
-### C. Bloqueo de WAF / User-Agent (Error Cloudflare 1010)
-Cloudflare y OpenCode bloquean User-Agents genéricos o de librerías HTTP por defecto (código 1010). Se requiere un User-Agent que identifique adecuadamente al agente (por ejemplo, `opencode-agent/1.0`).
-
----
-
-## 2. ¿Cómo soluciona esto el Proxy?
-
-Este proxy actúa como un puente de compatibilidad transparente:
-1. **Unificación de Endpoints:** Expone una única URL base compatible (`http://127.0.0.1:8080/v1`) y enruta:
-   * `GET /v1/models` y `GET /v1/models/{model_id}` &rarr; `https://opencode.ai/inference/go/v1/models`
-   * `POST /v1/chat/completions` &rarr; `https://opencode.ai/inference/go/openai/v1/chat/completions`
-2. **Gestión Determinista de Sesiones:** Analiza el mensaje raíz de la tarea del usuario y deriva un ID de sesión estable (`ses_<sha256>`). Así, una tarea compleja de navegación de 20 pasos mantiene la misma sesión en OpenCode Go, optimizando el costo y la caché de tokens.
-3. **Soporte Completo de Streaming (SSE) y Tool Calling:** Pasa íntegras las llamadas a herramientas estructuradas de Nanobrowser (`report_status`, clics, formularios) y retransmite eventos Server-Sent Events (`text/event-stream`) con baja latencia.
-4. **Seguridad:** Escucha únicamente en `127.0.0.1`, solo acepta peticiones de extensiones de navegador o de localhost (opcionalmente con token local) y no filtra credenciales en logs ni respuestas. Ver la sección 5.
+### C. WAF / User-Agent blocking (Cloudflare 1010)
+Cloudflare and OpenCode block generic User-Agents or default HTTP-library User-Agents (code 1010). A User-Agent that properly identifies the agent is required (for example, `opencode-agent/1.0`).
 
 ---
 
-## 3. Instalación rápida (recomendada)
+## 2. How does the proxy solve this?
 
-Requisitos: Python 3.9+ y [pipx](https://pipx.pypa.io/) (o `uv`). `pipx` instala el proxy en su propio entorno aislado y deja el comando `opencode-proxy` disponible en tu terminal.
+This proxy acts as a transparent compatibility bridge:
+1. **Endpoint unification:** It exposes a single compatible base URL (`http://127.0.0.1:8080/v1`) and routes:
+   * `GET /v1/models` and `GET /v1/models/{model_id}` → `https://opencode.ai/inference/go/v1/models`
+   * `POST /v1/chat/completions` → `https://opencode.ai/inference/go/openai/v1/chat/completions`
+2. **Deterministic session management:** It analyzes the root message of the user's task and derives a stable session ID (`ses_<sha256>`). This way, a complex 20-step browsing task keeps the same session in OpenCode Go, optimizing cost and token cache.
+3. **Full Streaming (SSE) and Tool Calling support:** It passes Nanobrowser's structured tool calls (`report_status`, clicks, forms) through intact and relays Server-Sent Events (`text/event-stream`) with low latency.
+4. **Security:** It listens only on `127.0.0.1`, only accepts requests from browser extensions or localhost (optionally with a local token) and does not leak credentials in logs or responses. See section 5.
+
+---
+
+## 3. Quick installation (recommended)
+
+Requirements: Python 3.9+ and [pipx](https://pipx.pypa.io/) (or `uv`). `pipx` installs the proxy in its own isolated environment and makes the `opencode-proxy` command available in your terminal.
 
 ```bash
-# 1. Instalar desde PyPI:
+# 1. Install from PyPI:
 pipx install opencode-nanobrowser-proxy
-# o con uv:
+# or with uv:
 uv tool install opencode-nanobrowser-proxy
 
-# Alternativa (última versión desde GitHub):
+# Alternative (latest version from GitHub):
 pipx install git+https://github.com/laar19/opencode-nanobrowser-proxy.git
-# o con uv:
+# or with uv:
 uv tool install git+https://github.com/laar19/opencode-nanobrowser-proxy.git
 
-# 2. Asistente guiado: pide tu API key (oculta), la prueba contra OpenCode Go,
-#    elige el puerto, genera un token local y ofrece instalar el arranque automático.
+# 2. Guided setup: asks for your API key (hidden), tests it against OpenCode Go,
+#    chooses the port, generates a local token and offers to install automatic startup.
 opencode-proxy setup
 
-# 3. Si no instalaste el arranque automático, arráncalo a mano:
+# 3. If you did not install automatic startup, start it manually:
 opencode-proxy run
 ```
 
-Al terminar, `setup` te muestra exactamente qué pegar en Nanobrowser.
+When finished, `setup` shows exactly what to paste into Nanobrowser.
 
-### Comandos disponibles
+### Available commands
 
-| Comando | Qué hace |
+| Command | What it does |
 | :--- | :--- |
-| `opencode-proxy setup` | Asistente guiado: API key, prueba de conexión, puerto, token local y autoarranque. |
-| `opencode-proxy run` | Arranca el proxy en primer plano (`--port`, `--host`, `--log-level`, `--log-file`). |
-| `opencode-proxy install-service` | Arranque automático al iniciar sesión: systemd de usuario (Linux), LaunchAgent (macOS) o carpeta de Inicio (Windows). Lo arranca al momento. |
-| `opencode-proxy uninstall-service` | Quita el arranque automático y detiene el proxy. |
-| `opencode-proxy doctor` | Comprueba la configuración, que la clave funcione con OpenCode Go y que el proxy esté escuchando en el puerto. `--offline` omite la prueba de la clave. |
-| `opencode-proxy config` | Muestra la configuración actual con la clave enmascarada (`--show-token` para ver el token local). |
-| `opencode-proxy ui` | Abre la interfaz web local de configuración (`--no-browser` solo imprime la URL). |
+| `opencode-proxy setup` | Guided setup: API key, connection test, port, local token and automatic startup. |
+| `opencode-proxy run` | Starts the proxy in the foreground (`--port`, `--host`, `--log-level`, `--log-file`). |
+| `opencode-proxy install-service` | Automatic startup at login: user systemd (Linux), LaunchAgent (macOS) or Startup folder (Windows). Starts it immediately. |
+| `opencode-proxy uninstall-service` | Removes automatic startup and stops the proxy. |
+| `opencode-proxy doctor` | Checks the configuration, that the key works with OpenCode Go and that the proxy is listening on the port. `--offline` skips the key test. |
+| `opencode-proxy config` | Shows the current configuration with the key masked (`--show-token` to see the local token). |
+| `opencode-proxy ui` | Opens the local web configuration interface (`--no-browser` only prints the URL). |
 
-También funciona `python -m opencode_nanobrowser_proxy <comando>`.
+`python -m opencode_nanobrowser_proxy <command>` also works.
 
-### Dónde se guarda la configuración
+### Where the configuration is stored
 
-`setup` guarda la clave en un archivo `config.env` con permisos `600` dentro de tu carpeta de usuario:
+`setup` saves the key in a `config.env` file with `600` permissions inside your user folder:
 
 * Linux: `~/.config/opencode-nanobrowser-proxy/config.env`
 * macOS: `~/Library/Application Support/opencode-nanobrowser-proxy/config.env`
 * Windows: `%APPDATA%\opencode-nanobrowser-proxy\config.env`
 
-Prioridad: variables de entorno > `.env` del directorio actual > `config.env` > valores por defecto. Así siguen funcionando las instalaciones antiguas con `.env` y Docker.
+Priority: environment variables > `.env` in the current directory > `config.env` > default values. This keeps old installations using `.env` and Docker working.
 
-### Interfaz web
+### Web interface
 
-Puedes configurar la clave de OpenCode Go, el token local y el puerto desde el navegador sin editar archivos:
+You can configure the OpenCode Go key, the local token and the port from the browser without editing files:
 
 ```bash
 opencode-proxy ui
 ```
 
-El comando abre `http://127.0.0.1:8080/ui#token=<token local>`. El token viaja en el fragmento de la URL, que el navegador no envía al servidor; la página lo guarda en `sessionStorage` y borra el fragmento. Si abres `/ui` sin token, puedes pegarlo a mano.
+The command opens `http://127.0.0.1:8080/ui#token=<local token>`. The token travels in the URL fragment, which the browser does not send to the server; the page stores it in `sessionStorage` and removes the fragment. If you open `/ui` without a token, you can paste it manually.
 
-- La página `/ui` es estática y no contiene la clave ni el token.
-- La API `/api/config` y `/api/test-key` exige el token local cuando está activado, acepta solo JSON y solo permite escrituras desde el propio origen del proxy.
-- La clave de OpenCode Go nunca se devuelve completa: solo `oc_sk_***` y los últimos 4 caracteres.
-- Cambiar el puerto o activar/desactivar el token **no reinicia nada solo**: la interfaz avisa de que debes reiniciar el proxy o el servicio para aplicar.
-- El valor guardado no se aplica si `OPENCODE_API_KEY`, `PROXY_PORT` o `PROXY_TOKEN` vienen de variables de entorno o del `.env` del directorio actual; la interfaz lo indica con `overridden_by_env`.
+- The `/ui` page is static and contains neither the key nor the token.
+- The `/api/config` and `/api/test-key` APIs require the local token when enabled, accept JSON only and only allow writes from the proxy's own origin.
+- The OpenCode Go key is never returned in full: only `oc_sk_***` and the last 4 characters.
+- Changing the port or enabling/disabling the token **does not restart anything by itself**: the interface warns that you must restart the proxy or the service to apply it.
+- The saved value is not applied if `OPENCODE_API_KEY`, `PROXY_PORT` or `PROXY_TOKEN` come from environment variables or the current directory's `.env`; the interface reports this with `overridden_by_env`.
 
-> El token local es el que se pega en Nanobrowser como **API Key**, no tu clave de OpenCode Go.
+> The local token is what you paste into Nanobrowser as **API Key**, not your OpenCode Go key.
 
 ---
 
-## 4. Configuración en Nanobrowser
+## 4. Nanobrowser configuration
 
-1. Abre el panel de **Nanobrowser** en tu navegador (Brave, Chrome o Edge).
-2. Ve a **Settings > Models / Providers**.
-3. Añade un nuevo proveedor con los siguientes datos:
+1. Open the **Nanobrowser** panel in your browser (Brave, Chrome or Edge).
+2. Go to **Settings > Models / Providers**.
+3. Add a new provider with the following data:
 
-| Parámetro | Valor exacto |
+| Parameter | Exact value |
 | :--- | :--- |
 | **Provider Type** | `Custom (OpenAI-compatible)` |
 | **Provider Name** | `OpenCode Go Proxy` |
 | **Server address (Base URL)** | `http://127.0.0.1:8080/v1` |
-| **API Key** | Tu **token local** (`ocnb_...`) si lo activaste en `setup`; si no, cualquier texto, p. ej. `local`. Después de pegarlo, pulsa **Save key**. |
+| **API Key** | Your **local token** (`ocnb_...`) if you enabled it in `setup`; otherwise any text, e.g. `local`. After pasting it, press **Save key**. |
 | **Model Name** | `deepseek-v4.1-flash` |
 
-4. Pulsa **Add**, guarda el token con **Save key** y luego **Test models**. Aparecerá en **verde**: `"Connected. The model called the test tool"`. Si no pulsas **Save key**, Nanobrowser enviará las peticiones sin `Authorization` y verás `401`.
-5. En la sección de agentes, asigna `deepseek-v4.1-flash` tanto a **Planner** como a **Navigator**.
+4. Press **Add**, save the token with **Save key** and then **Test models**. It will appear in **green**: `"Connected. The model called the test tool"`. If you do not press **Save key**, Nanobrowser will send requests without `Authorization` and you will see `401`.
+5. In the agents section, assign `deepseek-v4.1-flash` to both **Planner** and **Navigator**.
 
-> Tu clave real de OpenCode nunca se escribe en Nanobrowser: el proxy la añade al reenviar. Si en Nanobrowser pones una clave `oc_sk_...`, el proxy la usará tal cual.
-
----
-
-## 5. Seguridad
-
-El proxy añade tu API key a todo lo que reenvía, así que se protege para que solo Nanobrowser (y programas de tu máquina) puedan usarlo:
-
-* **Solo loopback:** escucha en `127.0.0.1` y rechaza peticiones cuya cabecera `Host` no sea `127.0.0.1`, `localhost` o `::1` (protección contra *DNS rebinding*).
-* **Orígenes restringidos:** rechaza con `403` cualquier petición que venga de una página web (`Origin: https://...`). Solo se aceptan extensiones de navegador (`chrome-extension://`, `moz-extension://`) y páginas de `localhost`. Antes el proxy aceptaba cualquier origen (`*`), por lo que cualquier web que visitaras podía usar tu clave de OpenCode en segundo plano.
-* **Token local (opcional, recomendado):** con `PROXY_TOKEN` configurado, las rutas que usan la clave exigen `Authorization: Bearer <token>`. Esto bloquea también a otras extensiones o programas locales. `/health` sigue siendo público porque no usa la clave.
-* La clave nunca aparece completa en logs ni en `/health`.
-
-Si necesitas permitir otro origen web concreto, añádelo a `ALLOWED_ORIGINS` (separados por comas) en `config.env`.
+> Your real OpenCode key is never written into Nanobrowser: the proxy adds it when forwarding. If you put an `oc_sk_...` key into Nanobrowser, the proxy will use it as is.
 
 ---
 
-## 6. Otras formas de ejecutarlo
+## 5. Security
 
-### A. Desde el código fuente (desarrollo)
+The proxy adds your API key to everything it forwards, so it is protected so that only Nanobrowser (and programs on your machine) can use it:
+
+* **Loopback only:** it listens on `127.0.0.1` and rejects requests whose `Host` header is not `127.0.0.1`, `localhost` or `::1` (*DNS rebinding* protection).
+* **Restricted origins:** it rejects with `403` any request coming from a web page (`Origin: https://...`). Only browser extensions (`chrome-extension://`, `moz-extension://`) and `localhost` pages are accepted. Previously the proxy accepted any origin (`*`), so any website you visited could use your OpenCode key in the background.
+* **Local token (optional, recommended):** with `PROXY_TOKEN` configured, routes that use the key require `Authorization: Bearer <token>`. This also blocks other extensions or local programs. `/health` remains public because it does not use the key.
+* The key never appears in full in logs or in `/health`.
+
+If you need to allow another specific web origin, add it to `ALLOWED_ORIGINS` (comma-separated) in `config.env`.
+
+---
+
+## 6. Other ways to run it
+
+### A. From the source code (development)
 ```bash
 git clone https://github.com/laar19/opencode-nanobrowser-proxy.git
 cd opencode-nanobrowser-proxy
@@ -169,65 +171,65 @@ uv run opencode-proxy run
 ```
 
 ### B. Docker / Docker Compose
-Docker lee la configuración de un `.env` en la carpeta del repositorio:
+Docker reads the configuration from a `.env` file in the repository folder:
 ```bash
-cp .env.example .env   # y pon tu OPENCODE_API_KEY (y PROXY_TOKEN si quieres)
+cp .env.example .env   # and set your OPENCODE_API_KEY (and PROXY_TOKEN if you want)
 docker compose up -d
 docker compose logs -f
 docker compose down
 ```
-El puerto solo se publica en `127.0.0.1:8080` del host.
+The port is only published on `127.0.0.1:8080` of the host.
 
-### C. Gestión del servicio instalado
+### C. Managing the installed service
 
-* **Linux (systemd):** `systemctl --user status|restart|stop opencode-proxy` y logs con `journalctl --user -u opencode-proxy -f`. Para que arranque sin iniciar sesión gráfica: `loginctl enable-linger $USER`.
-* **macOS (launchd):** logs en `~/Library/Application Support/opencode-nanobrowser-proxy/proxy.log`.
-* **Windows:** se ejecuta oculto al iniciar sesión; logs en `%APPDATA%\opencode-nanobrowser-proxy\proxy.log`. Para detenerlo y quitarlo: `opencode-proxy uninstall-service`.
+* **Linux (systemd):** `systemctl --user status|restart|stop opencode-proxy` and logs with `journalctl --user -u opencode-proxy -f`. To start it without logging into a graphical session: `loginctl enable-linger $USER`.
+* **macOS (launchd):** logs in `~/Library/Application Support/opencode-nanobrowser-proxy/proxy.log`.
+* **Windows:** it runs hidden at login; logs in `%APPDATA%\opencode-nanobrowser-proxy\proxy.log`. To stop it and remove it: `opencode-proxy uninstall-service`.
 
-### D. Migrar desde los scripts antiguos (`.bat`, `.vbs`, `.sh`)
-Los scripts `install_windows_autostart.bat`, `start_windows*.bat/.vbs`, `stop_windows.bat`, `start_linux.sh` e `install_linux_service.sh` se han sustituido por los comandos de arriba. Tras instalar con `pipx`:
+### D. Migrating from the old scripts (`.bat`, `.vbs`, `.sh`)
+The scripts `install_windows_autostart.bat`, `start_windows*.bat/.vbs`, `stop_windows.bat`, `start_linux.sh` and `install_linux_service.sh` have been replaced by the commands above. After installing with `pipx`:
 ```bash
-opencode-proxy setup          # puedes reutilizar tu clave del .env antiguo
+opencode-proxy setup          # you can reuse your key from the old .env
 opencode-proxy install-service
 ```
-En Windows, `install-service` elimina automáticamente la entrada antigua del registro (`OpenCodeProxy`) y el `opencode_proxy_startup.vbs` de la carpeta de Inicio. En Linux, reemplaza la unidad `opencode-proxy.service` anterior. Si el proxy antiguo sigue corriendo y ocupa el puerto, reinicia la sesión o detén ese proceso.
+On Windows, `install-service` automatically removes the old registry entry (`OpenCodeProxy`) and the `opencode_proxy_startup.vbs` from the Startup folder. On Linux, it replaces the previous `opencode-proxy.service` unit. If the old proxy is still running and occupies the port, restart the session or stop that process.
 
 ---
 
-## 7. Pruebas Automatizadas
+## 7. Automated tests
 
 ```bash
 uv run --extra test pytest
 ```
-Los tests simulan OpenCode Go (no necesitan red ni API key).
+The tests simulate OpenCode Go (they do not need network or an API key).
 
 ---
 
-## 8. Solución de Problemas Frecuentes (Troubleshooting)
+## 8. Troubleshooting
 
-Empieza siempre por:
+Always start with:
 ```bash
 opencode-proxy doctor
 ```
-Te dirá si falta la clave, si OpenCode Go la rechaza, si el proxy no está corriendo o si otro programa ocupa el puerto, y te recordará los valores para Nanobrowser.
+It will tell you whether the key is missing, whether OpenCode Go rejects it, whether the proxy is not running or whether another program occupies the port, and it will remind you of the values for Nanobrowser.
 
-### Error: `Failed to fetch` / `Retry` en Nanobrowser
-La extensión no puede hablar con `http://127.0.0.1:8080/v1`: el proxy no está corriendo. Arráncalo con `opencode-proxy run` (o `opencode-proxy install-service` para que arranque solo) y pulsa **Retry**.
+### Error: `Failed to fetch` / `Retry` in Nanobrowser
+The extension cannot talk to `http://127.0.0.1:8080/v1`: the proxy is not running. Start it with `opencode-proxy run` (or `opencode-proxy install-service` so it starts automatically) and press **Retry**.
 
 ### Error `401 Invalid or missing proxy token`
-Tienes el token local activado y Nanobrowser no lo está enviando. Pon el token (`opencode-proxy config --show-token`) en el campo **API Key** del proveedor y pulsa **Save key**; sin ese paso la clave no se guarda y las peticiones salen sin `Authorization`.
+You have the local token enabled and Nanobrowser is not sending it. Put the token (`opencode-proxy config --show-token`) in the provider's **API Key** field and press **Save key**; without that step the key is not saved and requests go out without `Authorization`.
 
 ### Error `403 Origin not allowed`
-La petición viene de una página web, no de la extensión. Si es un uso legítimo tuyo, añade ese origen a `ALLOWED_ORIGINS`.
+The request comes from a web page, not from the extension. If it is a legitimate use by you, add that origin to `ALLOWED_ORIGINS`.
 
 ---
 
-## 9. Contribución a la Comunidad Upstream (Nanobrowser)
+## 9. Upstream Community Contribution (Nanobrowser)
 
-Hemos abierto el **Issue oficial [#367](https://github.com/nanobrowser/nanobrowser/issues/367)** en el repositorio oficial de Nanobrowser exponiendo la limitación actual del proveedor `openai-compatible` (ausencia de soporte para cabeceras HTTP arbitrarias como `x-opencode-session`), proponiendo los cambios exactos en `src/llm/providers.ts` (`ModelSpec.headers` y paso de cabeceras a `@ai-sdk/openai`) y ofreciendo este proxy como solución funcional inmediata para la comunidad.
+We opened the official **Issue [#367](https://github.com/nanobrowser/nanobrowser/issues/367)** in the official Nanobrowser repository exposing the current limitation of the `openai-compatible` provider (lack of support for arbitrary HTTP headers such as `x-opencode-session`), proposing the exact changes in `src/llm/providers.ts` (`ModelSpec.headers` and passing headers to `@ai-sdk/openai`) and offering this proxy as an immediate functional solution for the community.
 
 ---
 
-## 10. Licencia
+## 10. License
 
-Este proyecto está distribuido bajo los términos de la licencia **GNU Affero General Public License v3.0 (AGPL-3.0)**. Consulta el archivo [LICENSE](https://github.com/laar19/opencode-nanobrowser-proxy/blob/main/LICENSE) para más información.
+This project is distributed under the terms of the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See the [LICENSE](https://github.com/laar19/opencode-nanobrowser-proxy/blob/main/LICENSE) file for more information.
