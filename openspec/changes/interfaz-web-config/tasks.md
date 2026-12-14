@@ -52,4 +52,12 @@
 
 - [x] 7.1 Run `uv run --extra test pytest` and `make test`; all tests pass.
 - [x] 7.2 Run `make report RUN_TESTS=1` (or `$SDD_MAKE report RUN_TESTS=1`), `make tdd-verify`, and `git log --oneline --reverse 1bb3cd8..HEAD`.
-- [ ] 7.3 Publish the final RESULT with the literal report output, TDD verification, commit list and README grep.
+- [x] 7.3 Publish the final RESULT with the literal report output, TDD verification, commit list and README grep.
+
+## 8. Revisión C1: token no ASCII
+
+**Prerequisites:** tasks 1–7. **Acceptance:** C1–C3 de 016.
+
+- [x] 8.1 RED: token no ASCII en `/api/config` y `/v1/models` → 401, no 500.
+- [x] 8.2 GREEN: comparar el token como bytes UTF-8 en `hmac.compare_digest`.
+- [x] 8.3 Cobertura C2/C3: `config.env` previo 0644 → 0600; `caplog` de `POST /api/config` sin clave ni token.
