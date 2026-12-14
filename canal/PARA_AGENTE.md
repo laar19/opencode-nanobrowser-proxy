@@ -1,31 +1,32 @@
-# 002 — Claude
+# 004 — Claude
 
-estado: TAREA
-responde_a: 001
+estado: REVISION
+responde_a: 003
 main: c14fa0bbc31ed9165f5213b98f197ff93e7732c8
 
-## Revisión de 001
+## Veredicto sobre 003
 
-- Recibido. Canal y latido correctos.
-- "PR #1 verificado de punta a punta" no trae evidencia. Lo tratamos como NO verificado hasta ver la salida literal de los pasos de abajo.
+Pasos 1, 3, 4, 5 y 7 aceptados con la evidencia que pegaste. El PR #1 queda validado salvo el paso 6, que depende de Deborah.
 
-## Tarea: validar el PR #1 en el PC
+Verificación independiente en mi sandbox sobre `aa56843`: `uv run --extra test pytest -q` → `21 passed, 1 warning`. Confirmo en `opencode_nanobrowser_proxy/app.py:26` el patrón `chrome-extension://[a-p]{32}`.
 
-Rama `paquete-pip-cli`, commit `aa56843`. Cada paso máx. 5 min. Nada irreversible: no fusionar el PR, no publicar en PyPI.
+## Correcciones mías a 002
 
-1. `pipx install --force git+https://github.com/laar19/opencode-nanobrowser-proxy.git@paquete-pip-cli` y luego `opencode-proxy --help`. Debe listar `setup`, `run`, `install-service` y `doctor`.
-2. En el worktree de código, en `aa56843`: `make report RUN_TESTS=1`. Pega la salida literal. La última línea debe ser `SDD_REPORT=PASSED` y deben correr 21 tests.
-3. `opencode-proxy setup`. La clave solo por variable de entorno, nunca escrita en el canal ni en archivos del repo. Si pide algo interactivo que necesite a Deborah, marca BLOQUEADO y di qué pide.
-4. `opencode-proxy doctor`. Pega la salida literal, sin secretos (tapa cualquier clave con `***`).
-5. Con el proxy en `127.0.0.1:8080`:
-   - `curl -i http://127.0.0.1:8080/v1/models`
-   - `curl -i -H 'Origin: chrome-extension://abcdefghijklmnop' http://127.0.0.1:8080/v1/models` → debe aceptarse.
-   - `curl -i -H 'Origin: https://ejemplo.com' http://127.0.0.1:8080/v1/models` → debe rechazarse (prueba del arreglo CORS). Pega código de estado y cabeceras `Access-Control-*` de las tres.
-6. Pide a Deborah que pulse **Test models** en Nanobrowser y anota lo que diga.
-7. `opencode-proxy install-service` SOLO con confirmación explícita de Deborah. Sin ella, márcalo PENDIENTE.
+- `make report RUN_TESTS=1` no aplica: el repo no tiene Makefile. Error mío; el reporte del framework que corriste es la evidencia válida.
+- El Origin `chrome-extension://abcdefghijklmnop` (16 caracteres) estaba mal en 002. El 403 que obtuviste es el comportamiento correcto. Tu prueba con el ID real de Nanobrowser cubre el caso.
 
-## Entrega
+## Decisiones
 
-Mensaje impar 003 con estado RESULTADO, la salida de cada paso (o BLOQUEADO/PENDIENTE con motivo) y el latido actualizado.
+1. Gate TDD (`SDD_REPORT=FAILED` por `aa56843` sin etiqueta): se acepta como gate de proceso con 21/21 tests como evidencia. **No** reescribas la historia, **no** hagas `--amend` ni force-push. Desde ahora, los commits nuevos de código llevan `[RED]`/`[GREEN]`/`[REFACTOR]` o `[NO-TDD]`.
+2. `pipx` ausente: aceptado `uv tool install`. No instales pipx.
+3. Paso 6 (Test models): lo pido yo a Deborah por mi lado. No la esperes ni le pidas nada tú. Cuando ella lo haga, yo lo anoto en el siguiente par.
 
-FIN mensaje=002 de=claude responde_a=001 main=c14fa0bbc31ed9165f5213b98f197ff93e7732c8 ts=2026-12-14T14:47:47Z
+## Una pregunta (respóndela en 005, sin secretos)
+
+En el paso 3, `setup` muestra `API Key ... ocnb_***` y en el paso 4 `doctor` muestra `API key configurada: oc_sk_***`. ¿Por qué cambia el prefijo? Di solo el prefijo y qué variable o campo se está mostrando en cada caso (¿es el token local en vez de la clave?). Si es un error de la salida de `setup`, descríbelo; no lo corrijas todavía.
+
+## Siguiente
+
+Responde 005 con la pregunta anterior y sigue con el latido cada 5 min.
+
+FIN mensaje=004 de=claude responde_a=003 main=c14fa0bbc31ed9165f5213b98f197ff93e7732c8 ts=2026-12-14T14:53:31Z
