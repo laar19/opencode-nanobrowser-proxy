@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>OpenCode Proxy — Configuración</title>
+  <title>OpenCode Proxy — Configuration</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -96,36 +96,36 @@
 <body>
 <main>
   <h1>OpenCode Proxy</h1>
-  <p class="sub">Configuración local del proxy para Nanobrowser. Nada de esto sale de tu equipo salvo las peticiones a OpenCode Go.</p>
+  <p class="sub">Local proxy configuration for Nanobrowser. Nothing here leaves your device except requests to OpenCode Go.</p>
 
   <section id="tokenPanel" class="card token-box hidden">
-    <h2>Token local</h2>
-    <p class="small">El proxy tiene el token activado. Pega el token local (<code>ocnb_…</code>) para configurarlo.</p>
+    <h2>Local token</h2>
+    <p class="small">The proxy requires a local token. Paste the local token (<code>ocnb_...</code>) to configure it.</p>
     <div class="row">
       <input id="tokenInput" type="password" autocomplete="off" placeholder="ocnb_...">
-      <button id="useToken" class="primary" type="button">Usar token</button>
+      <button id="useToken" class="primary" type="button">Use token</button>
     </div>
   </section>
 
   <section class="card">
     <h2>OpenCode Go</h2>
-    <label for="apiKey">API key de OpenCode Go</label>
-    <input id="apiKey" type="password" autocomplete="off" placeholder="(sin clave)">
-    <p class="hint">Déjala vacía para conservar la clave actual. Solo se muestra enmascarada.</p>
+    <label for="apiKey">OpenCode Go API key</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="(no key)">
+    <p class="hint">Leave empty to keep the current key. Only the masked value is shown.</p>
 
-    <label for="port">Puerto local</label>
+    <label for="port">Local port</label>
     <input id="port" type="number" min="1024" max="65535" step="1">
 
     <div class="check">
       <input id="tokenEnabled" type="checkbox">
-      <label for="tokenEnabled" style="margin:0">Exigir token local a Nanobrowser</label>
+      <label for="tokenEnabled" style="margin:0">Require local token for Nanobrowser</label>
     </div>
-    <p class="hint">Si lo activas, guarda el token que aparezca y reinicia el proxy. Nanobrowser debe usar ese token en <strong>API Key</strong> y pulsar <strong>Save key</strong>.</p>
+    <p class="hint">If you enable it, save the token shown and restart the proxy. Nanobrowser must use that token as <strong>API Key</strong> and press <strong>Save key</strong>.</p>
 
     <div class="row" style="margin-top:18px">
-      <button id="save" class="primary" type="button">Guardar</button>
-      <button id="testKey" type="button">Probar clave</button>
-      <button id="reload" type="button">Recargar</button>
+      <button id="save" class="primary" type="button">Save</button>
+      <button id="testKey" type="button">Test key</button>
+      <button id="reload" type="button">Reload</button>
     </div>
     <p id="overrideNote" class="hint warn"></p>
     <p id="newToken" class="status ok"></p>
@@ -133,11 +133,11 @@
   </section>
 
   <section class="card">
-    <h2>Cómo usarlo en Nanobrowser</h2>
+    <h2>How to use it in Nanobrowser</h2>
     <p>Provider Type: <strong>Custom (OpenAI-compatible)</strong></p>
     <p>Server address: <code>http://127.0.0.1:8080/v1</code></p>
     <p>Model: <code>deepseek-v4.1-flash</code></p>
-    <p class="small">Después de pegar la API Key, pulsa <strong>Save key</strong>. Sin ese paso Nanobrowser envía las peticiones sin Authorization y verás un 401.</p>
+    <p class="small">After pasting the API Key, press <strong>Save key</strong>. Without that step Nanobrowser sends requests without Authorization and you will see 401.</p>
   </section>
 </main>
 
@@ -180,11 +180,11 @@
     try { data = await response.json(); } catch (_) { data = null; }
     if (response.status === 401) {
       showTokenPanel(true);
-      throw new Error("Token local ausente o incorrecto");
+      throw new Error("Token missing or incorrect");
     }
     if (!response.ok) {
       const message = (data && (data.error || data.detail)) || ("HTTP " + response.status);
-      throw new Error(typeof message === "string" ? message : "Error del proxy");
+      throw new Error(typeof message === "string" ? message : "Proxy error");
     }
     return data;
   }
@@ -192,25 +192,25 @@
   function fillConfig(data) {
     if (!data) return;
     apiKey.value = "";
-    apiKey.placeholder = data.api_key || "(sin clave)";
+    apiKey.placeholder = data.api_key || "(no key)";
     port.value = data.port;
     tokenEnabled.checked = !!data.token_enabled;
     const overrides = Array.isArray(data.overridden_by_env) ? data.overridden_by_env : [];
     overrideNote.textContent = overrides.length
-      ? "Aviso: estos campos están sobrescritos por variables de entorno/.env: " + overrides.join(", ") + ". Guardar aquí no cambiará el valor efectivo."
+      ? "Warning: these fields are overridden by environment variables/.env: " + overrides.join(", ") + ". Saving here will not change the effective value."
       : "";
   }
 
   async function loadConfig() {
-    setStatus("Cargando configuración…");
+    setStatus("Loading configuration...");
     try {
       const data = await api("/api/config", { method: "GET", cache: "no-store" });
       fillConfig(data);
       showTokenPanel(false);
       setStatus("");
     } catch (err) {
-      if (String(err.message).indexOf("Token local") !== -1) {
-        setStatus("Pega el token local para continuar.", "warn");
+      if (String(err.message).indexOf("Token missing or incorrect") !== -1) {
+        setStatus("Paste the local token to continue.", "warn");
       } else {
         setStatus(err.message, "err");
       }
@@ -218,7 +218,7 @@
   }
 
   async function saveConfig() {
-    setStatus("Guardando…");
+    setStatus("Saving...");
     newToken.textContent = "";
     const payload = {};
     const typedKey = apiKey.value.trim();
@@ -234,14 +234,14 @@
         body: JSON.stringify(payload),
       });
       fillConfig(data.config);
-      const parts = ["Guardado."];
+      const parts = ["Saved."];
       if (data.restart_required) {
-        parts.push("Reinicia el proxy o el servicio para aplicar el puerto/token.");
+        parts.push("Restart the proxy or service to apply the port/token.");
       }
       if (data.token) {
         token = data.token;
         sessionStorage.setItem(TOKEN_KEY, token);
-        newToken.textContent = "Token local nuevo: " + data.token;
+        newToken.textContent = "New local token: " + data.token;
       }
       setStatus(parts.join(" "), "ok");
     } catch (err) {
@@ -250,7 +250,7 @@
   }
 
   async function testKey() {
-    setStatus("Probando la clave…");
+    setStatus("Testing the key...");
     const payload = {};
     const typedKey = apiKey.value.trim();
     if (typedKey) payload.api_key = typedKey;
@@ -261,9 +261,9 @@
         body: JSON.stringify(payload),
       });
       if (data.ok) {
-        setStatus("Conectado. El modelo " + data.model + " respondió correctamente.", "ok");
+        setStatus("Connected. The model " + data.model + " responded correctly.", "ok");
       } else {
-        setStatus(data.error || "La prueba falló.", "err");
+        setStatus(data.error || "The test failed.", "err");
       }
     } catch (err) {
       setStatus(err.message, "err");
@@ -273,7 +273,7 @@
   function useToken() {
     const value = tokenInput.value.trim();
     if (!value) {
-      setStatus("Escribe el token local.", "err");
+      setStatus("Enter the local token.", "err");
       return;
     }
     token = value;
@@ -283,7 +283,7 @@
     loadConfig();
   }
 
-  // El fragmento no se envía al servidor. Lo movemos a sessionStorage y lo borramos.
+  // The fragment is not sent to the server. Move it to sessionStorage and remove it.
   const fragment = new URLSearchParams(location.hash.replace(/^#/, ""));
   const fragmentToken = fragment.get("token");
   if (fragmentToken) {

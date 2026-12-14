@@ -8,6 +8,7 @@ import os
 import secrets
 import stat
 import sys
+import unicodedata
 import webbrowser
 from pathlib import Path
 from typing import List, Optional
@@ -39,12 +40,13 @@ def _ask(prompt: str, default: str = "") -> str:
 
 
 def _ask_yes_no(prompt: str, default: bool = True) -> bool:
-    hint = "S/n" if default else "s/N"
+    hint = "Y/n" if default else "y/N"
     while True:
-        answer = input(f"{prompt} [{hint}]: ").strip().lower()
+        raw = input(f"{prompt} [{hint}]: ")
+        answer = unicodedata.normalize("NFC", raw).strip().lower()
         if not answer:
             return default
-        if answer in ("s", "si", "sí", "y", "yes"):
+        if answer in ("y", "yes", "s", "si", "sí"):
             return True
         if answer in ("n", "no"):
             return False
@@ -54,24 +56,24 @@ def nanobrowser_instructions(settings) -> str:
     host = "127.0.0.1" if settings.host in ("0.0.0.0", "") else settings.host
     api_key_value = settings.proxy_token or "local"
     lines = [
-        "En Nanobrowser: Settings > Models / Providers > añadir proveedor:",
+        "In Nanobrowser: Settings > Models / Providers > add a provider:",
         "",
         "  Provider Type ........... Custom (OpenAI-compatible)",
         "  Provider Name ........... OpenCode Go Proxy",
         f"  Server address (Base URL) http://{host}:{settings.port}/v1",
-        f"  API Key (token local del proxy) {api_key_value}",
+        f"  API Key (local token) ... {api_key_value}",
         f"  Model Name .............. {settings.default_model}",
         "",
     ]
     if settings.proxy_token:
-        lines.append("La API Key de Nanobrowser es tu token local (no tu clave de OpenCode).")
+        lines.append("The Nanobrowser API Key is your local token (not your OpenCode key).")
     else:
-        lines.append("La API Key de Nanobrowser puede ser cualquier texto: el proxy usa tu clave real.")
+        lines.append("The Nanobrowser API Key can be any text: the proxy uses your real key.")
     lines.append(
-        "Después de pegar el token en Nanobrowser, pulsa 'Save key'. "
-        "Sin ese paso las peticiones saldrán sin Authorization y verás 401."
+        "After pasting the token in Nanobrowser, press 'Save key'. "
+        "Without that step requests go out without Authorization and you will see 401."
     )
-    lines.append("Luego pulsa 'Test models' y asigna el modelo a Planner y Navigator.")
+    lines.append("Then press 'Test models' and assign the model to Planner and Navigator.")
     return "\n".join(lines)
 
 
@@ -84,41 +86,41 @@ def cmd_setup(args) -> int:
     existing = read_config_file(path)
     settings = load_settings(path)
 
-    print(f"Asistente de configuración de opencode-nanobrowser-proxy {__version__}")
-    print(f"La configuración se guardará en: {path}\n")
+    print(f"opencode-nanobrowser-proxy {__version__} setup wizard")
+    print(f"Configuration will be saved to: {path}\n")
 
     # 1. API key
     current_key = existing.get("OPENCODE_API_KEY", "")
     api_key = args.api_key or ""
     while not api_key:
         if current_key:
-            print(f"Ya hay una clave guardada ({mask_key(current_key)}). Pulsa Enter para mantenerla.")
-        entered = getpass.getpass("API key de OpenCode Go (https://opencode.ai/console, no se mostrará): ").strip()
+            print(f"A key is already saved ({mask_key(current_key)}). Press Enter to keep it.")
+        entered = getpass.getpass("OpenCode Go API key (https://opencode.ai/console, hidden): ").strip()
         api_key = entered or current_key
         if not api_key:
-            print("La clave es obligatoria.")
+            print("The API key is required.")
 
     if not args.skip_check:
-        print("Probando la clave con OpenCode Go (petición mínima de 1 token)...")
+        print("Testing the key with OpenCode Go (minimal 1-token request)...")
         result = check_api_key(settings, api_key=api_key)
         print(f"  {OK if result.ok else FAIL} {result.message}")
-        if not result.ok and not args.yes and not _ask_yes_no("¿Guardar la clave de todas formas?", default=False):
-            print("No se guardó nada.")
+        if not result.ok and not args.yes and not _ask_yes_no("Save the key anyway?", default=False):
+            print("Nothing was saved.")
             return 1
 
-    # 2. Puerto
+    # 2. Port
     port = args.port
     if port is None:
-        port_str = _ask("Puerto local del proxy", str(settings.port or DEFAULT_PORT)) if not args.yes else str(settings.port)
+        port_str = _ask("Local port for the proxy", str(settings.port or DEFAULT_PORT)) if not args.yes else str(settings.port)
         try:
             port = int(port_str)
         except ValueError:
-            print(f"{FAIL} Puerto no válido: {port_str}")
+            print(f"{FAIL} Invalid port: {port_str}")
             return 1
     if port_in_use("127.0.0.1", port):
-        print(f"  {WARN} El puerto {port} ya está en uso (¿quizá el proxy ya está corriendo?).")
+        print(f"  {WARN} Port {port} is already in use (maybe the proxy is already running?).")
 
-    # 3. Token local
+    # 3. Local token
     token = existing.get("PROXY_TOKEN", "")
     if args.token == "generate":
         token = "ocnb_" + secrets.token_urlsafe(24)
@@ -126,11 +128,11 @@ def cmd_setup(args) -> int:
         token = ""
     elif not args.yes:
         print(
-            "\nToken local (recomendado): Nanobrowser lo enviará como 'API Key' y el proxy\n"
-            "rechazará cualquier petición sin él, aunque venga de otra extensión o programa local."
+            "\nLocal token (recommended): Nanobrowser will send it as 'API Key' and the proxy\n"
+            "will reject any request without it, even from another extension or local program."
         )
-        if _ask_yes_no("¿Activar token local?", default=True):
-            if not token or _ask_yes_no("¿Generar un token nuevo?", default=not bool(token)):
+        if _ask_yes_no("Enable the local token?", default=True):
+            if not token or _ask_yes_no("Generate a new token?", default=not bool(token)):
                 token = "ocnb_" + secrets.token_urlsafe(24)
         else:
             token = ""
@@ -140,17 +142,17 @@ def cmd_setup(args) -> int:
         {"OPENCODE_API_KEY": api_key, "PROXY_PORT": str(port), "PROXY_TOKEN": token},
     )
     settings = load_settings(path)
-    print(f"\n{OK} Configuración guardada en {path}\n")
+    print(f"\n{OK} Configuration saved to {path}\n")
     print(nanobrowser_instructions(settings))
     print()
 
     install_now = args.install_service
     if install_now is None and not args.yes:
-        install_now = _ask_yes_no("¿Instalar el arranque automático al iniciar sesión?", default=True)
+        install_now = _ask_yes_no("Install automatic startup at login?", default=True)
     if install_now:
         return cmd_install_service(args)
 
-    print("Para arrancarlo ahora: opencode-proxy run")
+    print("To start it now: opencode-proxy run")
     return 0
 
 
@@ -196,19 +198,19 @@ def cmd_run(args) -> int:
     logger = logging.getLogger("opencode_proxy")
 
     if not settings.api_key:
-        logger.warning("No hay OPENCODE_API_KEY configurada. Ejecuta `opencode-proxy setup`.")
+        logger.warning("No OPENCODE_API_KEY configured. Run opencode-proxy setup.")
     if not _is_loopback(settings.host):
         logger.warning(
-            "Escuchando en %s (no loopback). El proxy reenvía tu API key: "
-            "úsalo solo dentro de un contenedor o red de confianza.",
+            "Listening on %s (not loopback). The proxy forwards your API key: "
+            "use it only inside a container or trusted network.",
             settings.host,
         )
     logger.info(
-        "OpenCode proxy %s en http://%s:%s/v1 (token local: %s)",
+        "OpenCode proxy %s at http://%s:%s/v1 (local token: %s)",
         __version__,
         settings.host,
         settings.port,
-        "sí" if settings.proxy_token else "no",
+        "yes" if settings.proxy_token else "no",
     )
 
     # Archivo PID para que `uninstall-service` pueda detener el proceso.
@@ -228,7 +230,7 @@ def cmd_run(args) -> int:
         pid_path.parent.mkdir(parents=True, exist_ok=True)
         pid_path.write_text(my_pid)
     except OSError:
-        logger.debug("No se pudo escribir %s", pid_path)
+        logger.debug("Could not write %s", pid_path)
 
     try:
         uvicorn.run(
@@ -269,7 +271,7 @@ def cmd_install_service(args) -> int:
 
     settings = load_settings(_config_arg(args))
     if not settings.api_key:
-        print(f"{WARN} No hay API key configurada; ejecuta antes `opencode-proxy setup`.")
+        print(f"{WARN} No API key configured; run opencode-proxy setup first.")
     try:
         print(service.install(_config_arg(args)))
     except service.ServiceError as exc:
@@ -310,20 +312,20 @@ def cmd_doctor(args) -> int:
     print(f"opencode-nanobrowser-proxy {__version__} (Python {sys.version.split()[0]})")
 
     if path.exists():
-        report(True, f"Archivo de configuración: {path}")
+        report(True, f"Configuration file: {path}")
         if os.name == "posix":
             mode = stat.S_IMODE(path.stat().st_mode)
             report(
                 not (mode & 0o077),
-                f"Permisos del archivo de configuración: {oct(mode)}"
-                + ("" if not (mode & 0o077) else f" (otros usuarios pueden leer tu clave: chmod 600 {path})"),
+                f"Configuration file permissions: {oct(mode)}"
+                + ("" if not (mode & 0o077) else f" (other users can read your key: chmod 600 {path})"),
                 warn=True,
             )
     else:
-        report(False, f"No existe {path}. Ejecuta `opencode-proxy setup`.", warn=True)
+        report(False, f"{path} does not exist. Run opencode-proxy setup.", warn=True)
 
     if (Path.cwd() / ".env").exists():
-        report(False, f"Se está usando también {Path.cwd() / '.env'} (tiene prioridad sobre el archivo de configuración).", warn=True)
+        report(False, f"Also using {Path.cwd() / '.env'} (it takes precedence over the configuration file).", warn=True)
 
     try:
         settings = load_settings(path)
@@ -333,16 +335,16 @@ def cmd_doctor(args) -> int:
 
     key = settings.api_key
     if not key:
-        report(False, "No hay OPENCODE_API_KEY configurada.")
+        report(False, "No OPENCODE_API_KEY configured.")
     else:
-        report(True, f"API key configurada: {mask_key(key)}")
+        report(True, f"API key configured: {mask_key(key)}")
         if not key.startswith("oc_sk_"):
-            report(False, "La clave no empieza por 'oc_sk_'; ¿es una clave de OpenCode Go?", warn=True)
+            report(False, "The API key does not start with 'oc_sk_'; is it an OpenCode Go key?", warn=True)
 
-    report(_is_loopback(settings.host), f"Escucha en {settings.host}:{settings.port}"
-           + ("" if _is_loopback(settings.host) else " (no es loopback: la API key queda expuesta en la red)"))
+    report(_is_loopback(settings.host), f"Listening on {settings.host}:{settings.port}"
+           + ("" if _is_loopback(settings.host) else " (not loopback: the API key is exposed to the network)"))
     report(True if settings.proxy_token else False,
-           "Token local activado" if settings.proxy_token else "Token local desactivado (recomendado: `opencode-proxy setup`)",
+           "Local token enabled" if settings.proxy_token else "Local token disabled (recommended: opencode-proxy setup)",
            warn=True)
 
     if key and not args.offline:
@@ -350,22 +352,22 @@ def cmd_doctor(args) -> int:
         report(result.ok, result.message)
 
     running = probe_running_proxy(settings)
-    report(running.ok, running.message, warn="ocupado" not in running.message)
+    report(running.ok, running.message, warn="is in use" not in running.message)
 
     print()
     print(nanobrowser_instructions(settings))
     print()
     if problems:
-        print(f"{problems} problema(s) encontrado(s).")
+        print(f"{problems} problem(s) found.")
         return 1
-    print("Todo en orden.")
+    print("Everything looks good.")
     return 0
 
 
 def cmd_config(args) -> int:
     path = _config_arg(args) or default_config_path()
     settings = load_settings(path)
-    print(f"Archivo: {path}")
+    print(f"File: {path}")
     print(f"OPENCODE_API_KEY = {mask_key(settings.api_key)}")
     print(f"PROXY_TOKEN      = {settings.proxy_token if args.show_token else mask_key(settings.proxy_token)}")
     print(f"PROXY_HOST       = {settings.host}")
@@ -381,51 +383,51 @@ def cmd_config(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="opencode-proxy",
-        description="Proxy local que conecta Nanobrowser con OpenCode Go.",
+        description="Local proxy bridging Nanobrowser and OpenCode Go.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    sub = parser.add_subparsers(dest="command", metavar="COMANDO")
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--config", help=f"Archivo de configuración (por defecto {default_config_path()})")
+    common.add_argument("--config", help=f"Configuration file (default: {default_config_path()})")
 
-    p = sub.add_parser("setup", parents=[common], help="Asistente guiado: API key, puerto, token y autoarranque")
-    p.add_argument("--api-key", help="Clave de OpenCode Go (si no, se pide de forma oculta)")
-    p.add_argument("--port", type=int, help="Puerto local (por defecto 8080)")
-    p.add_argument("--token", choices=["generate", "none"], help="Generar token local o desactivarlo sin preguntar")
-    p.add_argument("--skip-check", action="store_true", help="No probar la clave contra OpenCode Go")
-    p.add_argument("-y", "--yes", action="store_true", help="No hacer preguntas; usar valores por defecto")
+    p = sub.add_parser("setup", parents=[common], help="Guided setup: API key, port, local token and service")
+    p.add_argument("--api-key", help="OpenCode Go API key (otherwise prompted securely)")
+    p.add_argument("--port", type=int, help="Local port (default 8080)")
+    p.add_argument("--token", choices=["generate", "none"], help="Generate a local token or disable it without prompts")
+    p.add_argument("--skip-check", action="store_true", help="Do not test the key against OpenCode Go")
+    p.add_argument("-y", "--yes", action="store_true", help="Do not ask questions; use default values")
     svc = p.add_mutually_exclusive_group()
     svc.add_argument("--install-service", dest="install_service", action="store_true", default=None,
-                     help="Instalar el arranque automático al terminar")
+                     help="Install automatic startup when finished")
     svc.add_argument("--no-install-service", dest="install_service", action="store_false",
-                     help="No instalar el arranque automático")
+                     help="Do not install automatic startup")
     p.set_defaults(func=cmd_setup)
 
-    p = sub.add_parser("run", parents=[common], help="Arrancar el proxy en primer plano")
-    p.add_argument("--host", help="Interfaz de escucha (por defecto 127.0.0.1)")
-    p.add_argument("--port", type=int, help="Puerto (por defecto 8080)")
-    p.add_argument("--log-level", help="DEBUG, INFO, WARNING o ERROR")
-    p.add_argument("--log-file", help="Escribir logs en este archivo en vez de en la consola")
+    p = sub.add_parser("run", parents=[common], help="Start the proxy in the foreground")
+    p.add_argument("--host", help="Listen interface (default 127.0.0.1)")
+    p.add_argument("--port", type=int, help="Port (default 8080)")
+    p.add_argument("--log-level", help="DEBUG, INFO, WARNING or ERROR")
+    p.add_argument("--log-file", help="Write logs to this file instead of the console")
     p.set_defaults(func=cmd_run)
 
-    p = sub.add_parser("ui", parents=[common], help="Abrir la interfaz web de configuración")
-    p.add_argument("--no-browser", action="store_true", help="Solo imprimir la URL")
+    p = sub.add_parser("ui", parents=[common], help="Open the local web configuration interface")
+    p.add_argument("--no-browser", action="store_true", help="Only print the URL")
     p.set_defaults(func=cmd_ui)
 
     p = sub.add_parser("install-service", parents=[common],
-                       help="Arrancar el proxy automáticamente al iniciar sesión (systemd, launchd o Windows)")
+                       help="Start the proxy automatically at login (systemd, launchd or Windows)")
     p.set_defaults(func=cmd_install_service)
 
-    p = sub.add_parser("uninstall-service", help="Quitar el arranque automático y detener el proxy")
+    p = sub.add_parser("uninstall-service", help="Remove automatic startup and stop the proxy")
     p.set_defaults(func=cmd_uninstall_service)
 
-    p = sub.add_parser("doctor", parents=[common], help="Comprobar clave, conexión con OpenCode Go y puerto")
-    p.add_argument("--offline", action="store_true", help="No probar la clave contra OpenCode Go")
+    p = sub.add_parser("doctor", parents=[common], help="Check the API key, OpenCode Go connection and port")
+    p.add_argument("--offline", action="store_true", help="Do not test the key against OpenCode Go")
     p.set_defaults(func=cmd_doctor)
 
-    p = sub.add_parser("config", parents=[common], help="Mostrar la configuración actual (con la clave enmascarada)")
-    p.add_argument("--show-token", action="store_true", help="Mostrar el token local completo")
+    p = sub.add_parser("config", parents=[common], help="Show the current configuration (with the API key masked)")
+    p.add_argument("--show-token", action="store_true", help="Show the full local token")
     p.set_defaults(func=cmd_config)
 
     return parser

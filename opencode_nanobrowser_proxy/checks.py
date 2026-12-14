@@ -24,7 +24,7 @@ def check_api_key(settings: Settings, api_key: Optional[str] = None, timeout: fl
     """
     key = (api_key if api_key is not None else settings.api_key).strip()
     if not key:
-        return CheckResult(False, "No hay API key configurada.")
+        return CheckResult(False, "No API key configured.")
 
     headers = {
         "Authorization": f"Bearer {key}",
@@ -41,15 +41,16 @@ def check_api_key(settings: Settings, api_key: Optional[str] = None, timeout: fl
     }
     try:
         resp = httpx.post(settings.chat_endpoint, headers=headers, json=body, timeout=timeout)
+    except httpx.TimeoutException:
+        return CheckResult(False, "The request to OpenCode Go timed out.")
     except httpx.RequestError as exc:
-        return CheckResult(False, f"No se pudo conectar con OpenCode Go: {exc}")
+        return CheckResult(False, f"Could not connect to OpenCode Go: {exc}")
 
     if resp.status_code == 200:
-        return CheckResult(True, f"La clave funciona (modelo {settings.default_model}).")
+        return CheckResult(True, f"The key works (model {settings.default_model}).")
     if resp.status_code in (401, 403):
-        return CheckResult(False, f"OpenCode Go rechazó la clave (HTTP {resp.status_code}). Revísala en https://opencode.ai/console")
-    detail = resp.text[:200].replace("\n", " ")
-    return CheckResult(False, f"OpenCode Go respondió HTTP {resp.status_code}: {detail}")
+        return CheckResult(False, f"OpenCode Go rejected the key (HTTP {resp.status_code}). Check it at https://opencode.ai/console")
+    return CheckResult(False, f"OpenCode Go responded HTTP {resp.status_code}.")
 
 
 def port_in_use(host: str, port: int) -> bool:
@@ -62,19 +63,19 @@ def port_in_use(host: str, port: int) -> bool:
 
 
 def probe_running_proxy(settings: Settings) -> CheckResult:
-    """¿Hay algo escuchando en el puerto? ¿Es este proxy?"""
+    """Is anything listening on the port? Is it this proxy?"""
     host = "127.0.0.1" if settings.host in ("0.0.0.0", "") else settings.host
     if not port_in_use(host, settings.port):
-        return CheckResult(False, f"No hay nada escuchando en {host}:{settings.port}. Arráncalo con `opencode-proxy run`.")
+        return CheckResult(False, f"Nothing is listening on {host}:{settings.port}. Start it with `opencode-proxy run`.")
     url_host = f"[{host}]" if ":" in host else host
     try:
         resp = httpx.get(f"http://{url_host}:{settings.port}/health", timeout=3.0)
         data = resp.json()
     except Exception:
-        return CheckResult(False, f"El puerto {settings.port} está ocupado por otro programa (no responde como el proxy).")
+        return CheckResult(False, f"Port {settings.port} is in use by another program (it does not respond as the proxy).")
     if data.get("service") == SERVICE_NAME:
         version = data.get("version", "?")
         if not data.get("api_key_configured"):
-            return CheckResult(False, f"El proxy {version} está corriendo, pero sin API key configurada.")
-        return CheckResult(True, f"El proxy {version} está corriendo en http://{url_host}:{settings.port}/v1")
-    return CheckResult(False, f"El puerto {settings.port} está ocupado por otro servicio.")
+            return CheckResult(False, f"The proxy {version} is running, but no API key is configured.")
+        return CheckResult(True, f"The proxy {version} is running at http://{url_host}:{settings.port}/v1")
+    return CheckResult(False, f"Port {settings.port} is in use by another service.")

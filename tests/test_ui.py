@@ -479,7 +479,7 @@ def test_api_test_key_failure_does_not_echo_key(tmp_path, monkeypatch):
     key = "oc_sk_failing_key_1234567890"
     with patch(
         "opencode_nanobrowser_proxy.app.check_api_key",
-        return_value=CheckResult(False, "La clave no funciona"),
+        return_value=CheckResult(False, "The key does not work"),
     ):
         response = client.post(
             "/api/test-key",
@@ -489,7 +489,7 @@ def test_api_test_key_failure_does_not_echo_key(tmp_path, monkeypatch):
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["ok"] is False
-    assert data["error"] == "La clave no funciona"
+    assert data["error"] == "The key does not work"
     assert key not in response.text
 
 
@@ -508,7 +508,7 @@ def test_api_test_key_without_saved_key(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.json() == {
         "ok": False,
-        "error": "No hay clave configurada",
+        "error": "No API key configured.",
     }
     mocked.assert_not_called()
 
@@ -609,7 +609,7 @@ def test_nanobrowser_instructions_mentions_save_key(tmp_path, monkeypatch):
     _, _, path = make_ui_client(tmp_path, monkeypatch)
     text = cli.nanobrowser_instructions(load_settings(path))
     assert "Save key" in text
-    assert "token local del proxy" in text
+    assert "local token" in text
 
 
 def test_non_ascii_token_is_rejected_without_500(tmp_path, monkeypatch):

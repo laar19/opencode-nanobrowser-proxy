@@ -4,6 +4,8 @@
 
 Un proxy local ligero, robusto y multiplataforma (Windows, Linux y macOS), instalable con `pipx`, diseñado para conectar la extensión de navegación **[Nanobrowser](https://github.com/nanobrowser/nanobrowser)** con tu suscripción de **[OpenCode Go](https://opencode.ai/docs/go/)**, permitiendo utilizar modelos como `deepseek-v4.1-flash` para tareas de navegación autónoma web.
 
+> Nota: desde la versión 1.3.0 los mensajes del programa y de la interfaz web están en inglés.
+
 ---
 
 ## 1. Contexto: ¿Por qué fue necesario desarrollar esta solución?
@@ -95,6 +97,33 @@ Al terminar, `setup` te muestra exactamente qué pegar en Nanobrowser.
 | `opencode-proxy ui` | Abre la interfaz web local de configuración (`--no-browser` solo imprime la URL). |
 
 También funciona `python -m opencode_nanobrowser_proxy <comando>`.
+
+### Salida de ejemplo (interfaz en inglés)
+
+Desde la versión 1.3.0, todos los mensajes del programa y de la interfaz web están en inglés:
+
+```text
+$ opencode-proxy setup
+[ok] Configuration saved to ~/.config/opencode-nanobrowser-proxy/config.env
+The key works (model deepseek-v4.1-flash).
+
+$ opencode-proxy config
+File: ~/.config/opencode-nanobrowser-proxy/config.env
+
+$ opencode-proxy doctor
+Everything looks good.
+
+$ opencode-proxy run
+OpenCode proxy 1.3.0 at http://127.0.0.1:8080/v1 (local token: yes)
+
+$ opencode-proxy install-service
+systemd user service installed at ~/.config/systemd/user/opencode-proxy.service and started.
+
+$ opencode-proxy uninstall-service
+systemd service removed.
+```
+
+Estados de la interfaz web: `Loading configuration...`, `Saved.`, `Testing the key...`, `Connected. The model deepseek-v4.1-flash responded correctly.`, `Restart the proxy or service to apply the port/token.`
 
 ### Dónde se guarda la configuración
 
