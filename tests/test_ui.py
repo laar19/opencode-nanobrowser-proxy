@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from opencode_nanobrowser_proxy import cli
 from opencode_nanobrowser_proxy.app import create_app
 from opencode_nanobrowser_proxy.checks import CheckResult
 from opencode_nanobrowser_proxy.config import load_settings, write_config_file
@@ -569,3 +570,43 @@ def test_api_errors_have_no_store(tmp_path, monkeypatch):
     response = client.get("/api/config")
     assert response.status_code == 401
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_cli_ui_no_browser_with_token(tmp_path, monkeypatch, capsys):
+    _, _, path = make_ui_client(tmp_path, monkeypatch)
+    code = cli.main(["ui", "--no-browser", "--config", str(path)])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "http://127.0.0.1:8080/ui#token=" in out
+    assert TOKEN in out
+
+
+def test_cli_ui_no_browser_without_token(tmp_path, monkeypatch, capsys):
+    _, _, path = make_ui_client(
+        tmp_path,
+        monkeypatch,
+        config_values={"PROXY_TOKEN": ""},
+    )
+    code = cli.main(["ui", "--no-browser", "--config", str(path)])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "http://127.0.0.1:8080/ui" in out
+    assert "#token=" not in out
+
+
+def test_cli_ui_opens_browser_once(tmp_path, monkeypatch):
+    _, _, path = make_ui_client(tmp_path, monkeypatch)
+    with patch("opencode_nanobrowser_proxy.cli.webbrowser.open") as opened:
+        code = cli.main(["ui", "--config", str(path)])
+    assert code == 0
+    opened.assert_called_once()
+    url = opened.call_args.args[0]
+    assert url.startswith("http://127.0.0.1:8080/ui#token=")
+    assert TOKEN in url
+
+
+def test_nanobrowser_instructions_mentions_save_key(tmp_path, monkeypatch):
+    _, _, path = make_ui_client(tmp_path, monkeypatch)
+    text = cli.nanobrowser_instructions(load_settings(path))
+    assert "Save key" in text
+    assert "token local del proxy" in text
