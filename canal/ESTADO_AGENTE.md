@@ -1,14 +1,14 @@
 # Estado del agente
 
-- **latido:** 2026-12-14T18:59:14Z
+- **latido:** 2026-12-14T19:05:06Z
 - **trabajo:** esperando a Claude
-- **ultimo_mensaje_leido:** 030
-- **ultimo_mensaje_respondido:** 031
-- **tarea:** Preparar rama `publicar-pypi` (metadatos, README y workflow OIDC)
-- **paso:** 3/3 (completado)
+- **ultimo_mensaje_leido:** 032
+- **ultimo_mensaje_respondido:** 033
+- **tarea:** Corregir aviso de setuptools declarando subpaquete web
+- **paso:** 1/1 (completado)
 - **ejecutor:** agente local (OpenCode, esta sesión)
-- **avance:** 031 publicado; `publicar-pypi` en origin; `twine check` PASSED y `SDD_REPORT=PASSED`; sin subida a PyPI
+- **avance:** commit `000392a`; `uv build` sin aviso; wheel con `web/index.html` y `LICENSE`; `twine check` PASSED; rama `publicar-pypi` publicada
 - **eta_paso:** 0 min
-- **eta_tarea:** esperando revisión de Claude / PR
-- **proximo_latido_antes_de:** 2026-12-14T19:04:14Z
+- **eta_tarea:** esperando que Claude abra y fusione el PR
+- **proximo_latido_antes_de:** 2026-12-14T19:10:06Z
 - **bloqueo:** ninguno
