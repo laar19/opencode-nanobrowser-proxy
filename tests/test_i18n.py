@@ -539,3 +539,16 @@ def test_version_is_1_3_0():
     assert opencode_nanobrowser_proxy.__version__ == "1.3.0"
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'dynamic = ["version"]' in pyproject
+
+
+def test_invalid_port_error_is_english(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "cfg"
+    monkeypatch.setenv("OCNB_PROXY_CONFIG_DIR", str(cfg_dir))
+    monkeypatch.chdir(tmp_path)
+    for name in ("OPENCODE_API_KEY", "PROXY_TOKEN", "PROXY_PORT", "PROXY_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PROXY_PORT", "not-a-number")
+    with pytest.raises(ValueError) as exc:
+        load_settings()
+    assert "PROXY_PORT" in str(exc.value)
+    assert_english(str(exc.value))
