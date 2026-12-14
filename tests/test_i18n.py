@@ -1,12 +1,14 @@
 import logging
 import re
 import unicodedata
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import opencode_nanobrowser_proxy
 from opencode_nanobrowser_proxy import checks, cli, service
 from opencode_nanobrowser_proxy.app import create_app
 from opencode_nanobrowser_proxy.checks import CheckResult
@@ -490,3 +492,50 @@ def test_ui_page_is_english(tmp_path, monkeypatch):
 
     for label in ("API Key", "Save key"):
         assert label in html
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_readmes_have_english_outputs_and_spanish_note():
+    english = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    spanish = (REPO_ROOT / "README.es.md").read_text(encoding="utf-8")
+    phrases = [
+        "[ok] Configuration saved to",
+        "The key works (model deepseek-v4.1-flash).",
+        "Everything looks good.",
+        "File:",
+        "OpenCode proxy 1.3.0 at http://127.0.0.1:8080/v1 (local token: yes)",
+        "systemd user service installed at",
+        "and started.",
+        "systemd service removed.",
+        "Loading configuration...",
+        "Saved.",
+        "Testing the key...",
+        "Connected. The model deepseek-v4.1-flash responded correctly.",
+        "Restart the proxy or service to apply the port/token.",
+    ]
+    old_spanish = (
+        "No hay OPENCODE_API_KEY",
+        "Todo en orden",
+        "Archivo:",
+        "Configuración guardada",
+    )
+    for name, text in (("README.md", english), ("README.es.md", spanish)):
+        for phrase in phrases:
+            assert phrase in text, (name, phrase)
+        for old in old_spanish:
+            assert old not in text, (name, old)
+        for label in ("API Key", "Save key", "Test models"):
+            assert label in text, (name, label)
+
+    assert (
+        "> Nota: desde la versión 1.3.0 los mensajes del programa y de la interfaz web están en inglés."
+        in spanish
+    )
+
+
+def test_version_is_1_3_0():
+    assert opencode_nanobrowser_proxy.__version__ == "1.3.0"
+    pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'dynamic = ["version"]' in pyproject
