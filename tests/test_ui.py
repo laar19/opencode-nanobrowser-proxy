@@ -1,11 +1,15 @@
 import json
+import logging
 import os
 import stat
+from unittest.mock import patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from opencode_nanobrowser_proxy.app import create_app
+from opencode_nanobrowser_proxy.checks import CheckResult
 from opencode_nanobrowser_proxy.config import load_settings, write_config_file
 
 TOKEN = "ocnb_test_token"
@@ -404,3 +408,136 @@ def test_api_config_rejects_disallowed_host(tmp_path, monkeypatch):
     client = TestClient(app, base_url="http://evil.example")
     response = client.get("/api/config", headers=auth())
     assert response.status_code == 403
+
+
+def test_new_key_is_used_by_next_chat_request(tmp_path, monkeypatch):
+    app, client, _ = make_ui_client(tmp_path, monkeypatch)
+    captured = {}
+
+    async def mock_post(url, headers=None, json=None, **kwargs):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        return httpx.Response(
+            status_code=200,
+            json={
+                "id": "chatcmpl-mock",
+                "object": "chat.completion",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    with patch.object(app.state.http_client, "post", side_effect=mock_post):
+        response = client.post(
+            "/api/config",
+            headers=write_headers(),
+            json={"api_key": "oc_sk_new_key_1234567890"},
+        )
+        assert response.status_code == 200, response.text
+        chat = client.post(
+            "/v1/chat/completions",
+            headers=auth(),
+            json={
+                "model": "deepseek-v4.1-flash",
+                "messages": [{"role": "user", "content": "hola"}],
+                "stream": False,
+            },
+        )
+        assert chat.status_code == 200, chat.text
+
+    assert captured["headers"]["Authorization"] == "Bearer oc_sk_new_key_1234567890"
+
+
+def test_api_test_key_success(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    with patch(
+        "opencode_nanobrowser_proxy.app.check_api_key",
+        return_value=CheckResult(True, "ok"),
+    ) as mocked:
+        response = client.post(
+            "/api/test-key",
+            headers=write_headers(),
+            json={"api_key": "oc_sk_test_key_1234567890"},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "ok": True,
+        "model": "deepseek-v4.1-flash",
+    }
+    assert mocked.call_args.args[2] == 10.0
+
+
+def test_api_test_key_failure_does_not_echo_key(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    key = "oc_sk_failing_key_1234567890"
+    with patch(
+        "opencode_nanobrowser_proxy.app.check_api_key",
+        return_value=CheckResult(False, "La clave no funciona"),
+    ):
+        response = client.post(
+            "/api/test-key",
+            headers=write_headers(),
+            json={"api_key": key},
+        )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["ok"] is False
+    assert data["error"] == "La clave no funciona"
+    assert key not in response.text
+
+
+def test_api_test_key_without_saved_key(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(
+        tmp_path,
+        monkeypatch,
+        config_values={"OPENCODE_API_KEY": ""},
+    )
+    with patch("opencode_nanobrowser_proxy.app.check_api_key") as mocked:
+        response = client.post(
+            "/api/test-key",
+            headers=write_headers(),
+            json={},
+        )
+    assert response.status_code == 200
+    assert response.json() == {
+        "ok": False,
+        "error": "No hay clave configurada",
+    }
+    mocked.assert_not_called()
+
+
+def test_api_test_key_does_not_log_secrets(tmp_path, monkeypatch, caplog):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    key = "oc_sk_secret_key_1234567890"
+    caplog.set_level(logging.DEBUG)
+
+    with patch(
+        "opencode_nanobrowser_proxy.app.check_api_key",
+        side_effect=httpx.ConnectError("boom"),
+    ):
+        response = client.post(
+            "/api/test-key",
+            headers=write_headers(),
+            json={"api_key": key},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+    assert key not in caplog.text
+    assert TOKEN not in caplog.text
+
+
+def test_api_test_key_rejects_unknown_field(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.post(
+        "/api/test-key",
+        headers=write_headers(),
+        json={"unknown": "x"},
+    )
+    assert response.status_code == 422
