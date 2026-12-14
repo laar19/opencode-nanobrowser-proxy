@@ -51,11 +51,11 @@ def auth(token=TOKEN):
     return {"Authorization": f"Bearer {token}"}
 
 
-def write_headers():
+def write_headers(origin="http://127.0.0.1:8080", content_type="application/json"):
     return {
         **auth(),
-        "Origin": "http://127.0.0.1:8080",
-        "Content-Type": "application/json",
+        "Origin": origin,
+        "Content-Type": content_type,
     }
 
 
@@ -268,3 +268,139 @@ def test_post_config_follows_symlink(tmp_path, monkeypatch):
     assert link.is_symlink()
     if os.name == "posix":
         assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_api_config_rejects_client_oc_sk_token(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(tmp_path, monkeypatch)
+    response = client.get(
+        "/api/config",
+        headers={"Authorization": "Bearer oc_sk_client_key_1234567890"},
+    )
+    assert response.status_code == 401
+
+
+def test_post_config_requires_token(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers={
+            "Origin": "http://127.0.0.1:8080",
+            "Content-Type": "application/json",
+        },
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 401
+    assert path.read_text() == before
+
+
+def test_post_config_rejects_missing_origin(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers={**auth(), "Content-Type": "application/json"},
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 403
+    assert response.json()["field"] == "origin"
+    assert path.read_text() == before
+
+
+def test_post_config_rejects_extension_origin(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers=write_headers(
+            origin="chrome-extension://imbddededgmcgfhfpcjmijokokekbkal"
+        ),
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 403
+    assert path.read_text() == before
+
+
+def test_post_config_rejects_foreign_origin(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers=write_headers(origin="https://evil.example"),
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 403
+    assert path.read_text() == before
+
+
+def test_post_config_rejects_other_localhost_port(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers=write_headers(origin="http://localhost:9999"),
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 403
+    assert path.read_text() == before
+
+
+def test_post_config_allows_allowed_host_origin(tmp_path, monkeypatch):
+    _, client, _ = make_ui_client(
+        tmp_path,
+        monkeypatch,
+        config_values={"ALLOWED_HOSTS": "mi-host.local"},
+    )
+    response = client.post(
+        "/api/config",
+        headers=write_headers(origin="http://mi-host.local:8080"),
+        json={"api_key": "oc_sk_new_key_1234567890"},
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_post_config_requires_json_content_type(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers=write_headers(content_type="text/plain"),
+        content=json.dumps({"api_key": "oc_sk_new_key_1234567890"}),
+    )
+    assert response.status_code == 415
+    assert response.json()["field"] == "content_type"
+    assert path.read_text() == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"unknown": "value"},
+        ["not", "an", "object"],
+    ],
+)
+def test_post_config_rejects_invalid_body_shape(tmp_path, monkeypatch, body):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post("/api/config", headers=write_headers(), json=body)
+    assert response.status_code == 422
+    assert path.read_text() == before
+
+
+def test_post_config_rejects_malformed_json(tmp_path, monkeypatch):
+    _, client, path = make_ui_client(tmp_path, monkeypatch)
+    before = path.read_text()
+    response = client.post(
+        "/api/config",
+        headers=write_headers(),
+        content="{not json",
+    )
+    assert response.status_code == 422
+    assert path.read_text() == before
+
+
+def test_api_config_rejects_disallowed_host(tmp_path, monkeypatch):
+    app, _, _ = make_ui_client(tmp_path, monkeypatch)
+    client = TestClient(app, base_url="http://evil.example")
+    response = client.get("/api/config", headers=auth())
+    assert response.status_code == 403
