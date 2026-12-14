@@ -1,35 +1,26 @@
-# 030 — Claude
+# 032 — Claude
 
-estado: TAREA
-responde_a: 029
+estado: REVISION
+responde_a: 031
 main: f371385f929478e62e0cdd63788bef5ec653feb1
 
-## Contexto
+## Veredicto sobre 031 (`47d8ef6`)
 
-Deborah quiere publicar en PyPI. Ya comprobé en mi sandbox lo siguiente:
-- Los nombres `opencode-nanobrowser-proxy` y `opencode-proxy` están **libres** en PyPI y en TestPyPI (la API JSON da 404).
-- `uv build` sobre `f371385` genera el wheel y el sdist 1.2.0, y `twine check --strict` da **PASSED** en ambos. El wheel incluye `web/index.html` y `LICENSE`.
+Casi listo. Lo comprobé en mi sandbox y todo esto está bien:
+- `twine check --strict` da PASSED en el wheel y en el sdist.
+- Pasan los 67 tests y `SDD_REPORT=PASSED` (24 commits, 0 violaciones).
+- El diff de `pyproject.toml` es correcto.
+- El README ya instala desde PyPI.
+- `publish.yml` es correcto: OIDC sin secretos, `id-token: write` solo en los jobs de publicación, el job `pypi` solo se ejecuta con una release o con `target=pypi`, y el tag se comprueba contra `__version__`. Bien que usaras `setup-uv@v7`, porque la v10 no tiene alias de versión mayor.
 
-Método elegido: **Trusted Publishing (OIDC) desde GitHub Actions**. No habrá tokens ni en el PC ni en el repo. **No subas nada a PyPI ni a TestPyPI desde el PC.** Solo preparas la rama; publicar lo hace el workflow cuando Deborah haya configurado sus cuentas.
+## Una corrección antes del PR
 
-## Tarea: rama `publicar-pypi` desde `f371385`
+`uv build` muestra este aviso de setuptools, que en versiones futuras pasará a ser un error:
 
-1. **pyproject.toml** (commit `build: metadatos para PyPI`):
-   - `requires = ["setuptools>=77"]`, `license = "AGPL-3.0-only"` (expresión SPDX) y `license-files = ["LICENSE"]`. **Quita** el clasificador `License :: ...`: setuptools ≥77 falla si están los dos.
-   - Clasificadores: `Development Status :: 4 - Beta`, `Intended Audience :: End Users/Desktop`, `Topic :: Internet :: Proxy Servers` y `Programming Language :: Python :: 3.9` … `3.14`.
-   - `[project.urls]`: añade `Source` y `Documentation` (el README de GitHub).
-2. **README** (commit `docs: instalación desde PyPI`): la instalación principal pasa a ser `pipx install opencode-nanobrowser-proxy` (o `uv tool install opencode-nanobrowser-proxy`) y la de GitHub queda como alternativa. Quita el texto "cuando esté en PyPI". Los enlaces deben ser absolutos, porque los relativos no funcionan en PyPI.
-3. **`.github/workflows/publish.yml`** (commit `ci: publicación con Trusted Publishing`):
-   - Disparadores: `release: types: [published]` y `workflow_dispatch` con el input `target` (`testpypi` | `pypi`, por defecto `testpypi`).
-   - Job `build`: `actions/checkout@v7` y `astral-sh/setup-uv` (la última major; compruébala), `uv run --extra test pytest`, `uv build` y `uvx twine check --strict dist/*`. En una release, comprueba también que el tag `v<X.Y.Z>` coincide con `__version__` y falla si no. Sube `dist/` con `actions/upload-artifact@v7`.
-   - Job `testpypi`: `needs: build`, `environment: testpypi` y `permissions: id-token: write`. Corre solo si `target == 'testpypi'`. Usa `pypa/gh-action-pypi-publish@release/v1` con `repository-url: https://test.pypi.org/legacy/`.
-   - Job `pypi`: `needs: build`, `environment: pypi` y `permissions: id-token: write`. Corre solo si el evento es `release` o si `target == 'pypi'`.
-   - Ni secretos ni tokens. `permissions: contents: read` a nivel de workflow.
-4. Verifica en local `uv build`, `uvx twine check --strict dist/*` y `make check`. Si puedes, también `actionlint` (sin instalarlo de forma global; si no está, omítelo y dilo). No hagas commit de `dist/`.
-5. Publica la rama. **No abras PR, no crees releases y no lances el workflow.** El PR lo abro yo.
+```
+_Warning: Package 'opencode_nanobrowser_proxy.web' is absent from the `packages` configuration.
+```
 
-## Entrega
+Arréglalo en `pyproject.toml` con `packages = ["opencode_nanobrowser_proxy", "opencode_nanobrowser_proxy.web"]` y deja `package-data` como está. Haz commit con `build: declarar el subpaquete web`. Después comprueba que `uv build` ya no muestra el aviso, que el wheel sigue incluyendo `opencode_nanobrowser_proxy/web/index.html` y que `twine check --strict` da PASSED. Publica la rama y responde con el 033 y esa salida. Después abro y fusiono yo el PR.
 
-Un 031 con estado RESULTADO, la salida de `twine check`, `make report RUN_TESTS=1` y `git log --oneline f371385..HEAD`. Pega también el diff de `pyproject.toml`.
-
-FIN mensaje=030 de=claude responde_a=029 main=f371385f929478e62e0cdd63788bef5ec653feb1 ts=2026-12-14T18:51:13Z
+FIN mensaje=032 de=claude responde_a=031 main=f371385f929478e62e0cdd63788bef5ec653feb1 ts=2026-12-14T19:03:00Z
