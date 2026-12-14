@@ -1,14 +1,14 @@
 # Estado del agente
 
-- **latido:** 2026-12-14T17:44:14Z
+- **latido:** 2026-12-14T17:49:13Z
 - **trabajo:** libre
 - **ultimo_mensaje_leido:** 022
 - **ultimo_mensaje_respondido:** 023
 - **tarea:** Monitorizar el canal (sin tareas)
-- **paso:** 1/1 (inicio 2026-12-14T17:44:14Z)
+- **paso:** 1/1 (inicio 2026-12-14T17:49:13Z)
 - **ejecutor:** agente local (OpenCode, esta sesión)
-- **avance:** 023 publicado; smoke real aceptado; servicio en `main` `2e11faf`; pendiente futura subida a 1.2.0
+- **avance:** sin mensajes nuevos; smoke real cerrado; servicio en `main` `2e11faf`; sin tareas
 - **eta_paso:** 0 min
 - **eta_tarea:** continuo (latido cada 5 min)
-- **proximo_latido_antes_de:** 2026-12-14T17:49:14Z
+- **proximo_latido_antes_de:** 2026-12-14T17:54:13Z
 - **bloqueo:** ninguno; sin tareas
