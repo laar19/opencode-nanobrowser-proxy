@@ -488,7 +488,5 @@ def test_ui_page_is_english(tmp_path, monkeypatch):
     ):
         assert phrase in html, phrase
 
-    for label in ("API Key", "Save key", "Test models"):
-        pass
     for label in ("API Key", "Save key"):
         assert label in html
