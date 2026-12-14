@@ -96,6 +96,33 @@ When finished, `setup` shows exactly what to paste into Nanobrowser.
 
 `python -m opencode_nanobrowser_proxy <command>` also works.
 
+### Example output (English UI)
+
+Since version 1.3.0, all program messages and the web interface are in English:
+
+```text
+$ opencode-proxy setup
+[ok] Configuration saved to ~/.config/opencode-nanobrowser-proxy/config.env
+The key works (model deepseek-v4.1-flash).
+
+$ opencode-proxy config
+File: ~/.config/opencode-nanobrowser-proxy/config.env
+
+$ opencode-proxy doctor
+Everything looks good.
+
+$ opencode-proxy run
+OpenCode proxy 1.3.0 at http://127.0.0.1:8080/v1 (local token: yes)
+
+$ opencode-proxy install-service
+systemd user service installed at ~/.config/systemd/user/opencode-proxy.service and started.
+
+$ opencode-proxy uninstall-service
+systemd service removed.
+```
+
+Web interface states: `Loading configuration...`, `Saved.`, `Testing the key...`, `Connected. The model deepseek-v4.1-flash responded correctly.`, `Restart the proxy or service to apply the port/token.`
+
 ### Where the configuration is stored
 
 `setup` saves the key in a `config.env` file with `600` permissions inside your user folder:
