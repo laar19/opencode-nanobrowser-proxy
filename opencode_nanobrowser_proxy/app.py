@@ -1,3 +1,4 @@
+import hmac
 import logging
 import re
 import secrets
@@ -83,7 +84,16 @@ class LocalOnlyGuard:
 
     def origin_allowed(self, origin: str) -> bool:
         origin = origin.rstrip("/")
-        return bool(self.origin_regex.match(origin)) or origin in self.extra_origins
+        if bool(self.origin_regex.match(origin)) or origin in self.extra_origins:
+            return True
+        for host in self.settings.allowed_hosts:
+            host = host.lower()
+            if origin in (
+                f"http://{host}:{self.settings.port}",
+                f"https://{host}:{self.settings.port}",
+            ):
+                return True
+        return False
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -108,7 +118,13 @@ class LocalOnlyGuard:
             and scope.get("path", "") not in PUBLIC_PATHS
         ):
             client_token = _bearer(headers)
-            if client_token != token and not client_token.startswith("oc_sk_"):
+            token_ok = hmac.compare_digest(client_token, token)
+            path = scope.get("path", "")
+            if path.startswith("/api/"):
+                allowed = token_ok
+            else:
+                allowed = token_ok or client_token.startswith("oc_sk_")
+            if not allowed:
                 logger.warning("Petición rechazada: token local ausente o incorrecto")
                 return await self._deny(
                     scope, receive, send, "Invalid or missing proxy token", status=401
@@ -202,6 +218,34 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    def write_origin_allowed(request: Request) -> bool:
+        origin = (request.headers.get("origin") or "").rstrip("/")
+        current = app.state.settings
+        allowed = {
+            f"http://127.0.0.1:{current.port}",
+            f"http://localhost:{current.port}",
+        }
+        for host in current.allowed_hosts:
+            allowed.add(f"http://{host.lower()}:{current.port}")
+        return origin in allowed
+
+    def write_guard_error(request: Request):
+        media_type = (
+            (request.headers.get("content-type") or "")
+            .split(";", 1)[0]
+            .strip()
+            .lower()
+        )
+        if media_type != "application/json":
+            return config_error(
+                415, "Content-Type debe ser application/json", "content_type"
+            )
+        if not write_origin_allowed(request):
+            return config_error(
+                403, "Origin no permitido para escrituras", "origin"
+            )
+        return None
+
     def get_auth_token(request: Request) -> str:
         """Devuelve la API key a usar upstream.
 
@@ -241,6 +285,9 @@ def create_app(
 
     @app.post("/api/config")
     async def update_api_config(request: Request):
+        guard_error = write_guard_error(request)
+        if guard_error is not None:
+            return guard_error
         try:
             body = await request.json()
         except Exception:
