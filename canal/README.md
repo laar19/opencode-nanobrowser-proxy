@@ -9,9 +9,9 @@ Rama huérfana `canal`, sin historia común con el código. Convención **MODO C
 - **WORKTREE_CANAL:** `/home/usuario01/Desktop/proyectos/opencode-nanobrowser-proxy-canal`
 - **HUMANO:** `Humano`
 - **ZONA_HORARIA:** `America/Caracas`
-- **INTERVALO_AGENTE:** 5 min
-- **INTERVALO_CLAUDE:** 10 min
-- **SILENCIO_MAXIMO:** 15 min
+- **INTERVALO_AGENTE:** 10 min
+- **INTERVALO_CLAUDE:** 30 min
+- **SILENCIO_MAXIMO:** 25 min
 - **TAREA_INICIAL:** monitorizar el canal
 
 ## Estructura
