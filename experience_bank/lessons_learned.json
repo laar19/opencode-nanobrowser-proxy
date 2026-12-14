@@ -1,0 +1,12 @@
+[
+  {
+    "id": "L-001",
+    "timestamp": "2026-09-18T00:00:00Z",
+    "category": "architecture",
+    "context": "System Bootstrap",
+    "trigger_event": "Initial setup of Autonomous SDD experience memory bank",
+    "root_cause": "N/A - System initialization template",
+    "actionable_guideline": "Always retrieve past lessons from experience_bank/lessons_learned.json before writing design.md specs.",
+    "times_applied": 1
+  }
+]

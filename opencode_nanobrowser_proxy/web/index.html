@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>OpenCode Proxy — Configuración</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --fg: #1c2430;
+      --muted: #5d6b7a;
+      --border: #d8dee7;
+      --accent: #0b6bcb;
+      --ok: #0f7b45;
+      --err: #b42318;
+      --warn: #8a5a00;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14191f;
+        --panel: #1d242c;
+        --fg: #edf1f5;
+        --muted: #aab6c3;
+        --border: #33404d;
+        --accent: #5aa7ff;
+        --ok: #5bd08b;
+        --err: #ff8a80;
+        --warn: #ffd166;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.45;
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { font-size: 1.45rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 24px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    h2 { font-size: 1.05rem; margin: 0 0 12px; }
+    label { display: block; font-weight: 600; margin: 14px 0 6px; }
+    input[type="text"], input[type="password"], input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--fg);
+      font: inherit;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .row > * { flex: 0 0 auto; }
+    .row input[type="text"], .row input[type="password"] { flex: 1 1 240px; }
+    button {
+      font: inherit;
+      font-weight: 600;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--fg);
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .hint { color: var(--muted); font-size: .92rem; margin-top: 6px; }
+    .status { margin-top: 14px; white-space: pre-wrap; }
+    .ok { color: var(--ok); }
+    .err { color: var(--err); }
+    .warn { color: var(--warn); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      background: var(--bg);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    .check { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+    .check input { width: 18px; height: 18px; }
+    .hidden { display: none; }
+    .token-box { border-color: var(--accent); }
+    .small { font-size: .88rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>OpenCode Proxy</h1>
+  <p class="sub">Configuración local del proxy para Nanobrowser. Nada de esto sale de tu equipo salvo las peticiones a OpenCode Go.</p>
+
+  <section id="tokenPanel" class="card token-box hidden">
+    <h2>Token local</h2>
+    <p class="small">El proxy tiene el token activado. Pega el token local (<code>ocnb_…</code>) para configurarlo.</p>
+    <div class="row">
+      <input id="tokenInput" type="password" autocomplete="off" placeholder="ocnb_...">
+      <button id="useToken" class="primary" type="button">Usar token</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>OpenCode Go</h2>
+    <label for="apiKey">API key de OpenCode Go</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="(sin clave)">
+    <p class="hint">Déjala vacía para conservar la clave actual. Solo se muestra enmascarada.</p>
+
+    <label for="port">Puerto local</label>
+    <input id="port" type="number" min="1024" max="65535" step="1">
+
+    <div class="check">
+      <input id="tokenEnabled" type="checkbox">
+      <label for="tokenEnabled" style="margin:0">Exigir token local a Nanobrowser</label>
+    </div>
+    <p class="hint">Si lo activas, guarda el token que aparezca y reinicia el proxy. Nanobrowser debe usar ese token en <strong>API Key</strong> y pulsar <strong>Save key</strong>.</p>
+
+    <div class="row" style="margin-top:18px">
+      <button id="save" class="primary" type="button">Guardar</button>
+      <button id="testKey" type="button">Probar clave</button>
+      <button id="reload" type="button">Recargar</button>
+    </div>
+    <p id="overrideNote" class="hint warn"></p>
+    <p id="newToken" class="status ok"></p>
+    <p id="status" class="status"></p>
+  </section>
+
+  <section class="card">
+    <h2>Cómo usarlo en Nanobrowser</h2>
+    <p>Provider Type: <strong>Custom (OpenAI-compatible)</strong></p>
+    <p>Server address: <code>http://127.0.0.1:8080/v1</code></p>
+    <p>Model: <code>deepseek-v4.1-flash</code></p>
+    <p class="small">Después de pegar la API Key, pulsa <strong>Save key</strong>. Sin ese paso Nanobrowser envía las peticiones sin Authorization y verás un 401.</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const TOKEN_KEY = "ocnb.proxyToken";
+  const apiKey = document.getElementById("apiKey");
+  const port = document.getElementById("port");
+  const tokenEnabled = document.getElementById("tokenEnabled");
+  const tokenPanel = document.getElementById("tokenPanel");
+  const tokenInput = document.getElementById("tokenInput");
+  const overrideNote = document.getElementById("overrideNote");
+  const newToken = document.getElementById("newToken");
+  const status = document.getElementById("status");
+
+  let token = "";
+
+  function setStatus(text, kind) {
+    status.textContent = text || "";
+    status.className = "status" + (kind ? " " + kind : "");
+  }
+
+  function showTokenPanel(show) {
+    tokenPanel.classList.toggle("hidden", !show);
+  }
+
+  function authHeaders() {
+    const headers = {};
+    if (token) headers["Authorization"] = "Bearer " + token;
+    return headers;
+  }
+
+  async function api(path, options) {
+    const opts = options || {};
+    const headers = Object.assign({}, authHeaders(), opts.headers || {});
+    opts.headers = headers;
+    const response = await fetch(path, opts);
+    let data = null;
+    try { data = await response.json(); } catch (_) { data = null; }
+    if (response.status === 401) {
+      showTokenPanel(true);
+      throw new Error("Token local ausente o incorrecto");
+    }
+    if (!response.ok) {
+      const message = (data && (data.error || data.detail)) || ("HTTP " + response.status);
+      throw new Error(typeof message === "string" ? message : "Error del proxy");
+    }
+    return data;
+  }
+
+  function fillConfig(data) {
+    if (!data) return;
+    apiKey.value = "";
+    apiKey.placeholder = data.api_key || "(sin clave)";
+    port.value = data.port;
+    tokenEnabled.checked = !!data.token_enabled;
+    const overrides = Array.isArray(data.overridden_by_env) ? data.overridden_by_env : [];
+    overrideNote.textContent = overrides.length
+      ? "Aviso: estos campos están sobrescritos por variables de entorno/.env: " + overrides.join(", ") + ". Guardar aquí no cambiará el valor efectivo."
+      : "";
+  }
+
+  async function loadConfig() {
+    setStatus("Cargando configuración…");
+    try {
+      const data = await api("/api/config", { method: "GET", cache: "no-store" });
+      fillConfig(data);
+      showTokenPanel(false);
+      setStatus("");
+    } catch (err) {
+      if (String(err.message).indexOf("Token local") !== -1) {
+        setStatus("Pega el token local para continuar.", "warn");
+      } else {
+        setStatus(err.message, "err");
+      }
+    }
+  }
+
+  async function saveConfig() {
+    setStatus("Guardando…");
+    newToken.textContent = "";
+    const payload = {};
+    const typedKey = apiKey.value.trim();
+    if (typedKey) payload.api_key = typedKey;
+    const typedPort = port.value.trim();
+    if (typedPort !== "") payload.port = Number(typedPort);
+    payload.token_enabled = !!tokenEnabled.checked;
+
+    try {
+      const data = await api("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      fillConfig(data.config);
+      const parts = ["Guardado."];
+      if (data.restart_required) {
+        parts.push("Reinicia el proxy o el servicio para aplicar el puerto/token.");
+      }
+      if (data.token) {
+        token = data.token;
+        sessionStorage.setItem(TOKEN_KEY, token);
+        newToken.textContent = "Token local nuevo: " + data.token;
+      }
+      setStatus(parts.join(" "), "ok");
+    } catch (err) {
+      setStatus(err.message, "err");
+    }
+  }
+
+  async function testKey() {
+    setStatus("Probando la clave…");
+    const payload = {};
+    const typedKey = apiKey.value.trim();
+    if (typedKey) payload.api_key = typedKey;
+    try {
+      const data = await api("/api/test-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (data.ok) {
+        setStatus("Conectado. El modelo " + data.model + " respondió correctamente.", "ok");
+      } else {
+        setStatus(data.error || "La prueba falló.", "err");
+      }
+    } catch (err) {
+      setStatus(err.message, "err");
+    }
+  }
+
+  function useToken() {
+    const value = tokenInput.value.trim();
+    if (!value) {
+      setStatus("Escribe el token local.", "err");
+      return;
+    }
+    token = value;
+    sessionStorage.setItem(TOKEN_KEY, token);
+    tokenInput.value = "";
+    showTokenPanel(false);
+    loadConfig();
+  }
+
+  // El fragmento no se envía al servidor. Lo movemos a sessionStorage y lo borramos.
+  const fragment = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const fragmentToken = fragment.get("token");
+  if (fragmentToken) {
+    token = fragmentToken;
+    sessionStorage.setItem(TOKEN_KEY, token);
+    history.replaceState(null, "", location.pathname + location.search);
+  } else {
+    token = sessionStorage.getItem(TOKEN_KEY) || "";
+  }
+
+  document.getElementById("save").addEventListener("click", saveConfig);
+  document.getElementById("testKey").addEventListener("click", testKey);
+  document.getElementById("reload").addEventListener("click", loadConfig);
+  document.getElementById("useToken").addEventListener("click", useToken);
+  tokenInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") useToken();
+  });
+
+  if (token) showTokenPanel(false);
+  loadConfig();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+<!-- ai_autonomous_sdd:begin (managed block: content inside is replaced on upgrade; write your own notes outside it) -->
+# 🤖 Cursor AI Assistant Operating Instructions
+
+> **Mandatory Operating Protocol for Cursor**
+
+Always follow the instructions defined in AGENTS.md.
+
+Key Directives:
+- Classify user requests automatically into:
+  - Software Engineering: `openspec new change <name>` (refer to ai_autonomous_sdd_guide.md & JOURNAL.md)
+  - Scientific Research: `openspec new change --schema research <exp-id>` (refer to ai_autonomous_research/ai_autonomous_research_guide.md & RESEARCH_JOURNAL.md)
+- Always inspect runtime error logs in full before attempting code fixes.
+- Enforce task dependencies in tasks.md before marking items completed.
+- `ai_autonomous_sdd` and `ai_autonomous_research` run independently.
+<!-- ai_autonomous_sdd:end -->

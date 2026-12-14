@@ -1,0 +1,8 @@
+<!-- ai_autonomous_sdd:begin (managed block: content inside is replaced on upgrade; write your own notes outside it) -->
+# Windsurf Rules
+
+Follow instructions in AGENTS.md.
+- Classify tasks between Software Engineering (spec-driven) and Scientific Research (research schema).
+- Always read full un-truncated error logs before bug fixing.
+- Maintain JOURNAL.md / RESEARCH_JOURNAL.md.
+<!-- ai_autonomous_sdd:end -->

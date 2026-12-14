@@ -8,8 +8,10 @@ import os
 import secrets
 import stat
 import sys
+import webbrowser
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import quote
 
 from . import __version__
 from .config import (
@@ -57,7 +59,7 @@ def nanobrowser_instructions(settings) -> str:
         "  Provider Type ........... Custom (OpenAI-compatible)",
         "  Provider Name ........... OpenCode Go Proxy",
         f"  Server address (Base URL) http://{host}:{settings.port}/v1",
-        f"  API Key ................. {api_key_value}",
+        f"  API Key (token local del proxy) {api_key_value}",
         f"  Model Name .............. {settings.default_model}",
         "",
     ]
@@ -65,6 +67,10 @@ def nanobrowser_instructions(settings) -> str:
         lines.append("La API Key de Nanobrowser es tu token local (no tu clave de OpenCode).")
     else:
         lines.append("La API Key de Nanobrowser puede ser cualquier texto: el proxy usa tu clave real.")
+    lines.append(
+        "Después de pegar el token en Nanobrowser, pulsa 'Save key'. "
+        "Sin ese paso las peticiones saldrán sin Authorization y verás 401."
+    )
     lines.append("Luego pulsa 'Test models' y asigna el modelo a Planner y Navigator.")
     return "\n".join(lines)
 
@@ -238,6 +244,24 @@ def cmd_run(args) -> int:
     return 0
 
 
+# -------------------------------------------------------------------- ui ----
+
+def cmd_ui(args) -> int:
+    """Abre (o imprime) la URL de la interfaz web local."""
+    settings = load_settings(_config_arg(args))
+    host = settings.host
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    display_host = f"[{host}]" if ":" in host else host
+    url = f"http://{display_host}:{settings.port}/ui"
+    if settings.proxy_token:
+        url += "#token=" + quote(settings.proxy_token, safe="")
+    print(url)
+    if not args.no_browser:
+        webbrowser.open(url)
+    return 0
+
+
 # ------------------------------------------------------------- services ----
 
 def cmd_install_service(args) -> int:
@@ -384,6 +408,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--log-level", help="DEBUG, INFO, WARNING o ERROR")
     p.add_argument("--log-file", help="Escribir logs en este archivo en vez de en la consola")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("ui", parents=[common], help="Abrir la interfaz web de configuración")
+    p.add_argument("--no-browser", action="store_true", help="Solo imprimir la URL")
+    p.set_defaults(func=cmd_ui)
 
     p = sub.add_parser("install-service", parents=[common],
                        help="Arrancar el proxy automáticamente al iniciar sesión (systemd, launchd o Windows)")

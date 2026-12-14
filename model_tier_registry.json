@@ -1,0 +1,51 @@
+{
+  "$schema_description": "Abstract Model Tier & Dynamic Router Registry. Allows re-tiering models without updating agent code as models evolve.",
+  "version": "1.0.0",
+  "last_updated": "2026-09-24",
+  "abstract_tiers": {
+    "REASONING_POWER": {
+      "description": "High-capacity reasoning models used for Planning, OpenSpec generation, Architecture Alignment, and Root Cause Analysis.",
+      "antigravity_model": "pro",
+      "canonical_model": "gemini-3.6-pro",
+      "fallback_model": "claude-3.7-sonnet"
+    },
+    "BALANCED_WORKER": {
+      "description": "Mid-tier fast models used for Task Execution, Code Refactoring, Function Edits, and Unit Test writing.",
+      "antigravity_model": "flash",
+      "canonical_model": "gemini-3.5-flash",
+      "fallback_model": "claude-3.5-haiku"
+    },
+    "FAST_VERIFIER": {
+      "description": "Lightweight, ultra-fast models used for Log Extraction, Lint/Format Verification, and Checkbox updates.",
+      "antigravity_model": "flash_lite",
+      "canonical_model": "gemini-3.5-flash-lite",
+      "fallback_model": "gpt-4o-mini"
+    }
+  },
+  "tool_adapters": {
+    "antigravity": {
+      "REASONING_POWER": "pro",
+      "BALANCED_WORKER": "flash",
+      "FAST_VERIFIER": "flash_lite"
+    },
+    "aider": {
+      "REASONING_POWER": "--model gemini/gemini-1.5-pro",
+      "BALANCED_WORKER": "--editor-model gemini/gemini-1.5-flash",
+      "FAST_VERIFIER": "--weak-model gemini/gemini-1.5-flash"
+    },
+    "opencode": {
+      "REASONING_POWER": "pro",
+      "BALANCED_WORKER": "worker",
+      "FAST_VERIFIER": "fast"
+    },
+    "claude_code": {
+      "REASONING_POWER": "sonnet",
+      "BALANCED_WORKER": "haiku",
+      "FAST_VERIFIER": "haiku"
+    }
+  },
+  "escalation_policy": {
+    "max_worker_retries": 2,
+    "escalate_target_tier": "REASONING_POWER"
+  }
+}

@@ -12,3 +12,14 @@ ENV/
 *.egg-info/
 build/
 dist/
+
+# --- ai_autonomous_sdd (managed: missing lines are appended on adopt/upgrade) ---
+.env.*
+!.env.example
+*.pem
+*.key
+.sdd/backup/
+.methodology_backup_*/
+test-results/
+playwright-report/
+logs/*.progreso
