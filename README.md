@@ -85,6 +85,7 @@ Al terminar, `setup` te muestra exactamente qué pegar en Nanobrowser.
 | `opencode-proxy uninstall-service` | Quita el arranque automático y detiene el proxy. |
 | `opencode-proxy doctor` | Comprueba la configuración, que la clave funcione con OpenCode Go y que el proxy esté escuchando en el puerto. `--offline` omite la prueba de la clave. |
 | `opencode-proxy config` | Muestra la configuración actual con la clave enmascarada (`--show-token` para ver el token local). |
+| `opencode-proxy ui` | Abre la interfaz web local de configuración (`--no-browser` solo imprime la URL). |
 
 También funciona `python -m opencode_nanobrowser_proxy <comando>`.
 
@@ -97,6 +98,24 @@ También funciona `python -m opencode_nanobrowser_proxy <comando>`.
 * Windows: `%APPDATA%\opencode-nanobrowser-proxy\config.env`
 
 Prioridad: variables de entorno > `.env` del directorio actual > `config.env` > valores por defecto. Así siguen funcionando las instalaciones antiguas con `.env` y Docker.
+
+### Interfaz web
+
+Puedes configurar la clave de OpenCode Go, el token local y el puerto desde el navegador sin editar archivos:
+
+```bash
+opencode-proxy ui
+```
+
+El comando abre `http://127.0.0.1:8080/ui#token=<token local>`. El token viaja en el fragmento de la URL, que el navegador no envía al servidor; la página lo guarda en `sessionStorage` y borra el fragmento. Si abres `/ui` sin token, puedes pegarlo a mano.
+
+- La página `/ui` es estática y no contiene la clave ni el token.
+- La API `/api/config` y `/api/test-key` exige el token local cuando está activado, acepta solo JSON y solo permite escrituras desde el propio origen del proxy.
+- La clave de OpenCode Go nunca se devuelve completa: solo `oc_sk_***` y los últimos 4 caracteres.
+- Cambiar el puerto o activar/desactivar el token **no reinicia nada solo**: la interfaz avisa de que debes reiniciar el proxy o el servicio para aplicar.
+- El valor guardado no se aplica si `OPENCODE_API_KEY`, `PROXY_PORT` o `PROXY_TOKEN` vienen de variables de entorno o del `.env` del directorio actual; la interfaz lo indica con `overridden_by_env`.
+
+> El token local es el que se pega en Nanobrowser como **API Key**, no tu clave de OpenCode Go.
 
 ---
 
@@ -111,10 +130,10 @@ Prioridad: variables de entorno > `.env` del directorio actual > `config.env` > 
 | **Provider Type** | `Custom (OpenAI-compatible)` |
 | **Provider Name** | `OpenCode Go Proxy` |
 | **Server address (Base URL)** | `http://127.0.0.1:8080/v1` |
-| **API Key** | Tu **token local** (`ocnb_...`) si lo activaste en `setup`; si no, cualquier texto, p. ej. `local` |
+| **API Key** | Tu **token local** (`ocnb_...`) si lo activaste en `setup`; si no, cualquier texto, p. ej. `local`. Después de pegarlo, pulsa **Save key**. |
 | **Model Name** | `deepseek-v4.1-flash` |
 
-4. Pulsa **Add** y luego **Test models**. Aparecerá en **verde**: `"Connected. The model called the test tool"`.
+4. Pulsa **Add**, guarda el token con **Save key** y luego **Test models**. Aparecerá en **verde**: `"Connected. The model called the test tool"`. Si no pulsas **Save key**, Nanobrowser enviará las peticiones sin `Authorization` y verás `401`.
 5. En la sección de agentes, asigna `deepseek-v4.1-flash` tanto a **Planner** como a **Navigator**.
 
 > Tu clave real de OpenCode nunca se escribe en Nanobrowser: el proxy la añade al reenviar. Si en Nanobrowser pones una clave `oc_sk_...`, el proxy la usará tal cual.
@@ -191,7 +210,7 @@ Te dirá si falta la clave, si OpenCode Go la rechaza, si el proxy no está corr
 La extensión no puede hablar con `http://127.0.0.1:8080/v1`: el proxy no está corriendo. Arráncalo con `opencode-proxy run` (o `opencode-proxy install-service` para que arranque solo) y pulsa **Retry**.
 
 ### Error `401 Invalid or missing proxy token`
-Tienes el token local activado y Nanobrowser no lo está enviando. Pon el token (`opencode-proxy config --show-token`) en el campo **API Key** del proveedor.
+Tienes el token local activado y Nanobrowser no lo está enviando. Pon el token (`opencode-proxy config --show-token`) en el campo **API Key** del proveedor y pulsa **Save key**; sin ese paso la clave no se guarda y las peticiones salen sin `Authorization`.
 
 ### Error `403 Origin not allowed`
 La petición viene de una página web, no de la extensión. Si es un uso legítimo tuyo, añade ese origen a `ALLOWED_ORIGINS`.
