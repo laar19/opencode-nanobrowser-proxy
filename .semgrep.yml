@@ -1,0 +1,28 @@
+rules:
+  - id: aces-swallowed-exit-code-in-shell
+    message: "ACES Quality Gate: Shell command chains with '|| echo' swallow non-zero exit codes. Propagate failure or exit explicitly."
+    severity: ERROR
+    languages:
+      - bash
+    pattern: "$CMD || echo $MSG"
+
+  - id: aces-unsafe-git-clean
+    message: "ACES Safety Gate: 'git clean -fd' permanently deletes untracked files (.env, datasets) without recovery. Use git stash push -u instead."
+    severity: ERROR
+    languages:
+      - bash
+    pattern-regex: "git\\s+clean\\s+-[a-zA-Z]*f"
+
+  - id: python-insecure-eval
+    message: "Security Gate: Dynamic code execution with eval() is prohibited."
+    severity: ERROR
+    languages:
+      - python
+    pattern: "eval(...)"
+
+  - id: python-insecure-exec
+    message: "Security Gate: Dynamic code execution with exec() is prohibited."
+    severity: ERROR
+    languages:
+      - python
+    pattern: "exec(...)"

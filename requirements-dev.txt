@@ -1,0 +1,4 @@
+# Development / test dependencies (installed into .venv by `make setup`)
+pytest
+# Browser tests (installed automatically with `make setup E2E=1`):
+# pytest-playwright

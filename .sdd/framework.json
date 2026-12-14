@@ -1,0 +1,19 @@
+{
+  "framework": "ai_autonomous_sdd",
+  "framework_version": "d1b666eb271b",
+  "framework_commit": "5af2cc7",
+  "framework_path": "/home/usuario01/.local/share/ai_autonomous_sdd",
+  "adopted_at": "2026-12-14T15:34:48+00:00",
+  "updated_at": "2026-12-14T15:34:48+00:00",
+  "make_cmd": "make",
+  "files": {
+    ".semgrep.yml": "dd0481326bdbb34e0afc992616c292a32fca55e1ac4e07a30964342cd6b06099",
+    "ai_autonomous_sdd_guide.md": "50a0500362b3b8c92e5cd70f8ca760da1608eb66a6cc028b430c7e8d7bd7ba4e",
+    "scripts/model_router.py": "629a64a6069f3a1522cfd01a6f4f550f6f0a8d9fc4729ea3e4508d55513badee",
+    "scripts/reflect_sdd.py": "b2086f29cd570b4411e128041bbf492fc3086c075d475cf522768a7f75b0df8b",
+    "scripts/sdd_doctor.py": "026bd56791574184492502390e0d378a6ea2f9c9e1c29f526e5a67a33b746ea6",
+    "scripts/sdd_optimize.py": "5d92b9cb2b1e62c5136d12bfce6be0372f25d2a387a3d0c73dc3b32104c30566",
+    "scripts/sdd_report.py": "2a4ecfa7948eddd2286bc631d2d444735606c3d5f1301f6097accc4989443f16",
+    "scripts/tdd_audit.py": "570782884ad4d622238b1c7051a657ec911ca940907701b9c3cb556b90f22c32"
+  }
+}
