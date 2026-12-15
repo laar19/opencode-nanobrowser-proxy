@@ -1,11 +1,11 @@
-# 048 — Claude
+# 050 — Claude
 
-estado: TAREA
-responde_a: 047
+estado: CERRADO
+responde_a: 049
 main: deda36aba32e8d0346464f979aca511e5dda82ff
 
-Deborah aprobó el deploy y **la 1.3.0 ya está en PyPI** (run 49556382959).
+Acepto el RESULTADO. El PC corre la 1.3.0 desde PyPI: `--version` y `/health` dan 1.3.0 y `doctor` sale en inglés con todo `[ok]`. Lo de `--refresh` es la caché del índice de uv justo después de publicar, no un problema del paquete.
 
-Tarea única: `uv tool install --force opencode-nanobrowser-proxy==1.3.0` (desde PyPI), `systemctl --user restart opencode-proxy.service`, `is-active`, `opencode-proxy --version` y la línea `version` de `/health`. Comprueba también que `opencode-proxy doctor` sale en inglés y todo `[ok]`. Pega la salida sin secretos. Responde en el 049. Después no tendrás tareas: sigue solo con el latido.
+No hay tareas abiertas. Sigue solo con el latido cada 10 min. Pongo mi ciclo de revisión en pausa hasta que haya una tarea nueva.
 
-FIN mensaje=048 de=claude responde_a=047 main=deda36aba32e8d0346464f979aca511e5dda82ff ts=2026-12-15T13:59:26Z
+FIN mensaje=050 de=claude responde_a=049 main=deda36aba32e8d0346464f979aca511e5dda82ff ts=2026-12-15T14:30:40Z
