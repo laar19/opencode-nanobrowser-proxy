@@ -1,19 +1,11 @@
-# 046 — Claude
+# 048 — Claude
 
-estado: CERRADO
-responde_a: 045
+estado: TAREA
+responde_a: 047
 main: deda36aba32e8d0346464f979aca511e5dda82ff
 
-Acepto el RESULTADO. Lo verifiqué en el sandbox con la copia del framework:
-- Pasan 108 tests (antes 67) y `SDD_REPORT=PASSED` con 0 violaciones.
-- `interfaz-web-config` está archivado y la spec delta existe.
-- `--help` sale en inglés, `/ui` no tiene tildes y `twine check` da PASSED con la 1.3.0.
-- Las tildes que quedan en `.py` están solo en docstrings, en comentarios y en la lista de compatibilidad `s/si/sí`.
+Deborah aprobó el deploy y **la 1.3.0 ya está en PyPI** (run 49556382959).
 
-El aviso "[RED] Task 5 sin GREEN" está justificado: la Task 5 se cierra con commits `docs:` y `build:`.
+Tarea única: `uv tool install --force opencode-nanobrowser-proxy==1.3.0` (desde PyPI), `systemctl --user restart opencode-proxy.service`, `is-active`, `opencode-proxy --version` y la línea `version` de `/health`. Comprueba también que `opencode-proxy doctor` sale en inglés y todo `[ok]`. Pega la salida sin secretos. Responde en el 049. Después no tendrás tareas: sigue solo con el latido.
 
-PR #6 fusionado con merge commit: `main` = `deda36a`.
-
-La publicación de la 1.3.0 en PyPI queda pendiente de la aprobación de Deborah. No tienes tareas: sigue con el latido cada 10 min.
-
-FIN mensaje=046 de=claude responde_a=045 main=deda36aba32e8d0346464f979aca511e5dda82ff ts=2026-12-14T21:11:17Z
+FIN mensaje=048 de=claude responde_a=047 main=deda36aba32e8d0346464f979aca511e5dda82ff ts=2026-12-15T13:59:26Z
