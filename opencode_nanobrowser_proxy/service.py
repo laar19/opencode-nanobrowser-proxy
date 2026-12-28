@@ -67,6 +67,21 @@ def uninstall() -> str:
     ]()
 
 
+def restart() -> str:
+    """Reinicia el servicio instalado sin reescribir su lanzador (conserva su --config)."""
+    {"linux": _restart_systemd}[_platform()]()
+    return "Proxy service restarted. Check it with: opencode-proxy doctor"
+
+
+def _require_installed(launcher: Path) -> Path:
+    if not launcher.exists():
+        raise ServiceError(
+            "Automatic startup is not installed, so there is no service to restart. "
+            "Run opencode-proxy install-service, or stop opencode-proxy run with Ctrl+C and start it again."
+        )
+    return launcher
+
+
 # ---------------------------------------------------------------- Linux ----
 
 def _systemd_unit_path() -> Path:
@@ -119,6 +134,11 @@ def _install_systemd(config_path: Optional[Path]) -> str:
         f"  Logs:   journalctl --user -u {SERVICE_ID} -f\n"
         "  To start it without logging in: loginctl enable-linger $USER"
     )
+
+
+def _restart_systemd() -> None:
+    _require_installed(_systemd_unit_path())
+    _systemctl("restart", f"{SERVICE_ID}.service")
 
 
 def _uninstall_systemd() -> str:

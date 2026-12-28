@@ -1,4 +1,4 @@
-"""Línea de comandos: `opencode-proxy setup | run | install-service | doctor ...`."""
+"""Línea de comandos: `opencode-proxy setup | run | install-service | restart | doctor ...`."""
 
 import argparse
 import getpass
@@ -291,6 +291,17 @@ def cmd_uninstall_service(args) -> int:
     return 0
 
 
+def cmd_restart(args) -> int:
+    from . import service
+
+    try:
+        print(service.restart())
+    except service.ServiceError as exc:
+        print(f"{FAIL} {exc}")
+        return 1
+    return 0
+
+
 # --------------------------------------------------------------- doctor ----
 
 def cmd_doctor(args) -> int:
@@ -421,6 +432,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("uninstall-service", help="Remove automatic startup and stop the proxy")
     p.set_defaults(func=cmd_uninstall_service)
+
+    p = sub.add_parser("restart", help="Restart the installed service, e.g. to apply a new port or token")
+    p.set_defaults(func=cmd_restart)
 
     p = sub.add_parser("doctor", parents=[common], help="Check the API key, OpenCode Go connection and port")
     p.add_argument("--offline", action="store_true", help="Do not test the key against OpenCode Go")
