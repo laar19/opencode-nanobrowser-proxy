@@ -69,7 +69,9 @@ def uninstall() -> str:
 
 def restart() -> str:
     """Reinicia el servicio instalado sin reescribir su lanzador (conserva su --config)."""
-    {"linux": _restart_systemd}[_platform()]()
+    {"linux": _restart_systemd, "macos": _restart_launchd, "windows": _restart_windows}[
+        _platform()
+    ]()
     return "Proxy service restarted. Check it with: opencode-proxy doctor"
 
 
@@ -179,16 +181,27 @@ def launchd_plist(config_path: Optional[Path]) -> str:
     )
 
 
+def _launchctl_load(plist: Path) -> None:
+    result = subprocess.run(["launchctl", "load", "-w", str(plist)], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ServiceError(f"launchctl load failed: {result.stderr.strip()}")
+
+
 def _install_launchd(config_path: Optional[Path]) -> str:
     plist = _launchd_plist_path()
     plist.parent.mkdir(parents=True, exist_ok=True)
     config_dir().mkdir(parents=True, exist_ok=True)
     subprocess.run(["launchctl", "unload", str(plist)], capture_output=True)
     plist.write_text(launchd_plist(config_path), encoding="utf-8")
-    result = subprocess.run(["launchctl", "load", "-w", str(plist)], capture_output=True, text=True)
-    if result.returncode != 0:
-        raise ServiceError(f"launchctl load failed: {result.stderr.strip()}")
+    _launchctl_load(plist)
     return f"LaunchAgent installed at {plist} and started.\n  Logs: {log_file()}"
+
+
+def _restart_launchd() -> None:
+    plist = _require_installed(_launchd_plist_path())
+    # Falla si el servicio no estaba cargado; en ese caso basta con cargarlo.
+    subprocess.run(["launchctl", "unload", str(plist)], capture_output=True)
+    _launchctl_load(plist)
 
 
 def _uninstall_launchd() -> str:
@@ -251,6 +264,15 @@ def _install_windows(config_path: Optional[Path]) -> str:
         f"Automatic startup installed at {vbs} and proxy started in the background.\n"
         f"  Logs: {log_file()}"
     )
+
+
+def _restart_windows() -> None:
+    vbs = _require_installed(_windows_startup_dir() / WINDOWS_STARTUP_NAME)
+    stop_running()
+    try:
+        subprocess.Popen(["wscript.exe", str(vbs)], close_fds=True)
+    except OSError as exc:
+        raise ServiceError(f"Could not start {vbs}: {exc}") from exc
 
 
 def _uninstall_windows() -> str:
