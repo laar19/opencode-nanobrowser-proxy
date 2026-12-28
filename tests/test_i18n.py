@@ -44,7 +44,7 @@ def test_main_help_is_english(monkeypatch, capsys):
 
 @pytest.mark.parametrize(
     "command",
-    ["setup", "run", "ui", "install-service", "uninstall-service", "doctor", "config"],
+    ["setup", "run", "ui", "install-service", "uninstall-service", "restart", "doctor", "config"],
 )
 def test_subcommand_help_is_english(monkeypatch, capsys, command):
     assert_english(help_output(monkeypatch, capsys, [command, "--help"]))
