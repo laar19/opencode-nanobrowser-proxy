@@ -505,10 +505,11 @@ def test_readmes_have_english_outputs_and_spanish_note():
         "The key works (model deepseek-v4.1-flash).",
         "Everything looks good.",
         "File:",
-        "OpenCode proxy 1.3.0 at http://127.0.0.1:8080/v1 (local token: yes)",
+        "OpenCode proxy 1.4.0 at http://127.0.0.1:8080/v1 (local token: yes)",
         "systemd user service installed at",
         "and started.",
         "systemd service removed.",
+        "| `opencode-proxy restart` |",
         "Loading configuration...",
         "Saved.",
         "Testing the key...",
@@ -535,8 +536,8 @@ def test_readmes_have_english_outputs_and_spanish_note():
     )
 
 
-def test_version_is_1_3_0():
-    assert opencode_nanobrowser_proxy.__version__ == "1.3.0"
+def test_version_is_1_4_0():
+    assert opencode_nanobrowser_proxy.__version__ == "1.4.0"
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'dynamic = ["version"]' in pyproject
 
