@@ -6,9 +6,7 @@ The CLI SHALL provide `setup`, `run`, `install-service`, `uninstall-service`, `r
 `doctor` and `config`. Service installation SHALL execute the interpreted module
 `sys.executable -m opencode_nanobrowser_proxy run`, so the service is independent of the
 repository path. `run` SHALL write `proxy.pid` in the user configuration directory and
-remove it on shutdown. `restart` SHALL restart the service created by `install-service`
-without rewriting its launcher file, and SHALL fail without stopping or starting any process
-when that service is not installed.
+remove it on shutdown.
 
 #### Scenario: Service uses the installed interpreter
 - **GIVEN** the package was installed with pipx, uv tool or a venv
@@ -19,6 +17,14 @@ when that service is not installed.
 - **GIVEN** a running proxy with a PID file
 - **WHEN** the app shuts down normally
 - **THEN** the PID file is removed
+
+## ADDED Requirements
+
+### Requirement: Service restart
+
+`restart` SHALL restart the service created by `install-service` without rewriting its
+launcher file, and SHALL fail without stopping or starting any process when that service is
+not installed.
 
 #### Scenario: Restart an installed service
 - **GIVEN** a service installed with `install-service`, running or stopped
