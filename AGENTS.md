@@ -7,7 +7,7 @@ frontend, base de datos ni CI.
 ## Comandos
 
 - `uv run opencode-proxy run` — inicia el proxy en `127.0.0.1:8080`.
-- `uv run opencode-proxy setup` / `doctor` / `install-service` / `uninstall-service` /
+- `uv run opencode-proxy setup` / `doctor` / `install-service` / `uninstall-service` / `restart` /
   `config` — ver `opencode_nanobrowser_proxy/cli.py`.
 - `uv run --extra test pytest` — suite completa. Los tests mockean httpx: no necesitan red
   ni `OPENCODE_API_KEY`. `pytest-asyncio` está en modo `strict`, así que los tests async

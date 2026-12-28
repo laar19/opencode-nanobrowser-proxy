@@ -24,6 +24,7 @@
 - [x] Escritura atómica de `config.env` con modo `0600` y conservación de claves.
 - [x] Actualizar `setup` y README con la etiqueta de token local y **Save key** (401).
 - [x] Verificación final: `make check`, `make tdd-verify` y `make report RUN_TESTS=1` → `SDD_REPORT=PASSED` (64 tests).
+- [x] Comando `opencode-proxy restart` (`comando-restart`, versión 1.4.0), pedido por Deborah: reiniciar no debe exigir matar y volver a iniciar el proceso.
 - [ ] Backlog futuro: rotación del token local desde la UI (fuera de alcance de la fase 2).
 - [ ] Backlog de riesgo aceptado: documentar que `opencode-proxy ui` deja el token en la URL y puede verse en `ps`.
 

@@ -92,6 +92,7 @@ Al terminar, `setup` te muestra exactamente qué pegar en Nanobrowser.
 | `opencode-proxy run` | Arranca el proxy en primer plano (`--port`, `--host`, `--log-level`, `--log-file`). |
 | `opencode-proxy install-service` | Arranque automático al iniciar sesión: systemd de usuario (Linux), LaunchAgent (macOS) o carpeta de Inicio (Windows). Lo arranca al momento. |
 | `opencode-proxy uninstall-service` | Quita el arranque automático y detiene el proxy. |
+| `opencode-proxy restart` | Reinicia el servicio instalado, por ejemplo para aplicar un puerto o token local nuevos. |
 | `opencode-proxy doctor` | Comprueba la configuración, que la clave funcione con OpenCode Go y que el proxy esté escuchando en el puerto. `--offline` omite la prueba de la clave. |
 | `opencode-proxy config` | Muestra la configuración actual con la clave enmascarada (`--show-token` para ver el token local). |
 | `opencode-proxy ui` | Abre la interfaz web local de configuración (`--no-browser` solo imprime la URL). |
@@ -114,10 +115,13 @@ $ opencode-proxy doctor
 Everything looks good.
 
 $ opencode-proxy run
-OpenCode proxy 1.3.0 at http://127.0.0.1:8080/v1 (local token: yes)
+OpenCode proxy 1.4.0 at http://127.0.0.1:8080/v1 (local token: yes)
 
 $ opencode-proxy install-service
 systemd user service installed at ~/.config/systemd/user/opencode-proxy.service and started.
+
+$ opencode-proxy restart
+Proxy service restarted. Check it with: opencode-proxy doctor
 
 $ opencode-proxy uninstall-service
 systemd service removed.
@@ -210,6 +214,8 @@ docker compose down
 El puerto solo se publica en `127.0.0.1:8080` del host.
 
 ### C. Gestión del servicio instalado
+
+Para reiniciarlo en cualquier sistema: `opencode-proxy restart`.
 
 * **Linux (systemd):** `systemctl --user status|restart|stop opencode-proxy` y logs con `journalctl --user -u opencode-proxy -f`. Para que arranque sin iniciar sesión gráfica: `loginctl enable-linger $USER`.
 * **macOS (launchd):** logs en `~/Library/Application Support/opencode-nanobrowser-proxy/proxy.log`.

@@ -90,6 +90,7 @@ When finished, `setup` shows exactly what to paste into Nanobrowser.
 | `opencode-proxy run` | Starts the proxy in the foreground (`--port`, `--host`, `--log-level`, `--log-file`). |
 | `opencode-proxy install-service` | Automatic startup at login: user systemd (Linux), LaunchAgent (macOS) or Startup folder (Windows). Starts it immediately. |
 | `opencode-proxy uninstall-service` | Removes automatic startup and stops the proxy. |
+| `opencode-proxy restart` | Restarts the installed service, for example to apply a new port or local token. |
 | `opencode-proxy doctor` | Checks the configuration, that the key works with OpenCode Go and that the proxy is listening on the port. `--offline` skips the key test. |
 | `opencode-proxy config` | Shows the current configuration with the key masked (`--show-token` to see the local token). |
 | `opencode-proxy ui` | Opens the local web configuration interface (`--no-browser` only prints the URL). |
@@ -112,10 +113,13 @@ $ opencode-proxy doctor
 Everything looks good.
 
 $ opencode-proxy run
-OpenCode proxy 1.3.0 at http://127.0.0.1:8080/v1 (local token: yes)
+OpenCode proxy 1.4.0 at http://127.0.0.1:8080/v1 (local token: yes)
 
 $ opencode-proxy install-service
 systemd user service installed at ~/.config/systemd/user/opencode-proxy.service and started.
+
+$ opencode-proxy restart
+Proxy service restarted. Check it with: opencode-proxy doctor
 
 $ opencode-proxy uninstall-service
 systemd service removed.
@@ -208,6 +212,8 @@ docker compose down
 The port is only published on `127.0.0.1:8080` of the host.
 
 ### C. Managing the installed service
+
+To restart it on any system: `opencode-proxy restart`.
 
 * **Linux (systemd):** `systemctl --user status|restart|stop opencode-proxy` and logs with `journalctl --user -u opencode-proxy -f`. To start it without logging into a graphical session: `loginctl enable-linger $USER`.
 * **macOS (launchd):** logs in `~/Library/Application Support/opencode-nanobrowser-proxy/proxy.log`.

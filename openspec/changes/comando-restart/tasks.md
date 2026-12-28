@@ -4,19 +4,19 @@
 
 **Acceptance:** criteria 1, 4 (Linux), 5 (help).
 
-- [ ] 1.1 RED: CLI tests with a recorded `systemctl`: success, failure, not installed; help in English.
-- [ ] 1.2 GREEN: `service.restart()` for systemd and `cmd_restart`.
+- [x] 1.1 RED: CLI tests with a recorded `systemctl`: success, failure, not installed; help in English.
+- [x] 1.2 GREEN: `service.restart()` for systemd and `cmd_restart`.
 
 ## 2. macOS and Windows (depends on 1)
 
 **Acceptance:** criteria 2, 3, 4.
 
-- [ ] 2.1 RED: launchctl order and failure; Windows stop-then-start, no PID file, launcher failure; not installed.
-- [ ] 2.2 GREEN: `_restart_launchd` and `_restart_windows`.
+- [x] 2.1 RED: launchctl order and failure; Windows stop-then-start, no PID file, launcher failure; not installed.
+- [x] 2.2 GREEN: `_restart_launchd` and `_restart_windows`.
 
 ## 3. Documentation and version 1.4.0 (depends on 2)
 
 **Acceptance:** criterion 5.
 
-- [ ] 3.1 RED: both READMEs list `opencode-proxy restart`; version is 1.4.0.
-- [ ] 3.2 GREEN: READMEs, AGENTS.md, learning guide, `__version__`.
+- [x] 3.1 RED: both READMEs list `opencode-proxy restart`; version is 1.4.0.
+- [x] 3.2 GREEN: READMEs, AGENTS.md, learning guide, `__version__`.
