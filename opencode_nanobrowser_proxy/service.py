@@ -6,11 +6,14 @@ intérprete de Python con el que se instaló el paquete (p. ej. el entorno de
 pipx), así que no depende de rutas del repositorio.
 """
 
+import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -214,6 +217,23 @@ def _uninstall_launchd() -> str:
 
 # -------------------------------------------------------------- Windows ----
 
+WINDOWS_START_TIMEOUT = 20.0
+WINDOWS_STOP_TIMEOUT = 5.0
+WINDOWS_POLL_INTERVAL = 0.2
+WINDOWS_QUERY_TIMEOUT = 15.0
+
+_PYTHON_IMAGE_RE = re.compile(r"^python[^\\/]*\.exe$", re.IGNORECASE)
+_SCRIPT_NAMES = {
+    "opencode-proxy",
+    "opencode-proxy.exe",
+    "opencode-proxy-script.py",
+    "opencode-nanobrowser-proxy",
+    "opencode-nanobrowser-proxy.exe",
+    "opencode-nanobrowser-proxy-script.py",
+}
+_COMMAND_TOKEN_RE = re.compile(r'"([^"]*)"|(\S+)')
+
+
 def _windows_startup_dir() -> Path:
     appdata = os.getenv("APPDATA") or str(Path.home() / "AppData" / "Roaming")
     return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
@@ -251,15 +271,33 @@ def _remove_legacy_windows() -> None:
     )
 
 
+def _start_launcher_windows(vbs: Path) -> None:
+    try:
+        subprocess.Popen(["wscript.exe", str(vbs)], close_fds=True)
+    except OSError as exc:
+        raise ServiceError(f"Could not start {vbs}: {exc}") from exc
+    deadline = time.monotonic() + WINDOWS_START_TIMEOUT
+    while True:
+        if _read_valid_pid(pid_file()) is not None:
+            return
+        if time.monotonic() >= deadline:
+            raise ServiceError(
+                f"The proxy did not start within {WINDOWS_START_TIMEOUT:g} seconds. "
+                "The port may be in use by another program or by an old proxy. "
+                f"Check the log: {log_file()}"
+            )
+        time.sleep(WINDOWS_POLL_INTERVAL)
+
+
 def _install_windows(config_path: Optional[Path]) -> str:
-    _remove_legacy_windows()
     stop_running()
+    _remove_legacy_windows()
     startup = _windows_startup_dir()
     startup.mkdir(parents=True, exist_ok=True)
     config_dir().mkdir(parents=True, exist_ok=True)
     vbs = startup / WINDOWS_STARTUP_NAME
     vbs.write_text(windows_vbs(config_path), encoding="utf-8")
-    subprocess.Popen(["wscript.exe", str(vbs)], close_fds=True)
+    _start_launcher_windows(vbs)
     return (
         f"Automatic startup installed at {vbs} and proxy started in the background.\n"
         f"  Logs: {log_file()}"
@@ -269,10 +307,7 @@ def _install_windows(config_path: Optional[Path]) -> str:
 def _restart_windows() -> None:
     vbs = _require_installed(_windows_startup_dir() / WINDOWS_STARTUP_NAME)
     stop_running()
-    try:
-        subprocess.Popen(["wscript.exe", str(vbs)], close_fds=True)
-    except OSError as exc:
-        raise ServiceError(f"Could not start {vbs}: {exc}") from exc
+    _start_launcher_windows(vbs)
 
 
 def _uninstall_windows() -> str:
@@ -286,23 +321,135 @@ def _uninstall_windows() -> str:
 
 # ------------------------------------------------------------- comunes ----
 
-def stop_running() -> bool:
-    """Detiene el proceso registrado en el archivo PID, si existe."""
-    path = pid_file()
-    if not path.exists():
-        return False
+def _read_valid_pid(path: Path) -> Optional[int]:
     try:
-        pid = int(path.read_text().strip())
-    except ValueError:
-        path.unlink()
-        return False
-    try:
-        os.kill(pid, signal.SIGTERM)
-        stopped = True
-    except OSError:
-        stopped = False
+        value = int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _discard_pid_file(path: Path) -> None:
     try:
         path.unlink()
     except OSError:
         pass
-    return stopped
+
+
+def _split_windows_command_line(command_line: str) -> List[str]:
+    tokens = []
+    for match in _COMMAND_TOKEN_RE.finditer(command_line or ""):
+        tokens.append(match.group(1) if match.group(1) is not None else match.group(2))
+    return tokens
+
+
+def _base_name(token: str) -> str:
+    cleaned = (token or "").strip().strip('"')
+    return re.split(r"[\\/]", cleaned)[-1].lower()
+
+
+def _is_our_proxy(image: Optional[str], command_line: Optional[str]) -> bool:
+    if not command_line or not command_line.strip():
+        return False
+    tokens = _split_windows_command_line(command_line)
+    if not tokens:
+        return False
+    image_name = _base_name(image or "")
+    if image_name in _SCRIPT_NAMES:
+        return len(tokens) >= 2 and _base_name(tokens[0]) == image_name and tokens[1].lower() == "run"
+    if not _PYTHON_IMAGE_RE.match(image_name):
+        return False
+    for index in range(len(tokens) - 2):
+        if (
+            tokens[index].lower() == "-m"
+            and tokens[index + 1] == "opencode_nanobrowser_proxy"
+            and tokens[index + 2].lower() == "run"
+        ):
+            return True
+    if len(tokens) >= 3 and _base_name(tokens[1]) in _SCRIPT_NAMES:
+        return tokens[2].lower() == "run"
+    return False
+
+
+def _query_process_windows(pid: int) -> Optional[tuple]:
+    """Returns (image_name, command_line) or None if the process is gone."""
+    script = (
+        "$p = Get-CimInstance Win32_Process -Filter \"ProcessId=%d\"; "
+        "if ($p) { [pscustomobject]@{ Name = $p.Name; CommandLine = $p.CommandLine } "
+        "| ConvertTo-Json -Compress }"
+    ) % pid
+    command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=WINDOWS_QUERY_TIMEOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ServiceError("query timed out") from exc
+    except OSError as exc:
+        raise ServiceError(str(exc)) from exc
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip() or f"exit code {result.returncode}"
+        raise ServiceError(detail)
+    output = (result.stdout or "").strip()
+    if not output:
+        return None
+    try:
+        data = json.loads(output)
+    except ValueError as exc:
+        raise ServiceError("invalid query output") from exc
+    if not isinstance(data, dict):
+        raise ServiceError("invalid query output")
+    return data.get("Name") or "", data.get("CommandLine")
+
+
+def stop_running() -> bool:
+    """Detiene el proceso registrado en el archivo PID, si es nuestro proxy."""
+    path = pid_file()
+    if not path.exists():
+        return False
+    try:
+        raw = path.read_text(encoding="utf-8").strip()
+        pid = int(raw)
+        if pid <= 0:
+            raise ValueError(raw)
+    except (OSError, ValueError):
+        _discard_pid_file(path)
+        return False
+    try:
+        info = _query_process_windows(pid)
+    except ServiceError as exc:
+        raise ServiceError(
+            f"Could not check process {pid}, so nothing was stopped: {exc}"
+        ) from exc
+    if info is None:
+        _discard_pid_file(path)
+        return False
+    image, command_line = info
+    if _PYTHON_IMAGE_RE.match(_base_name(image)) and not (command_line or "").strip():
+        raise ServiceError(
+            f"Could not check process {pid}, so nothing was stopped: "
+            "the command line is not readable"
+        )
+    if not _is_our_proxy(image, command_line):
+        _discard_pid_file(path)
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError as exc:
+        raise ServiceError(f"Could not stop process {pid}: {exc}") from exc
+    deadline = time.monotonic() + WINDOWS_STOP_TIMEOUT
+    while True:
+        time.sleep(WINDOWS_POLL_INTERVAL)
+        try:
+            info = _query_process_windows(pid)
+        except ServiceError as exc:
+            raise ServiceError(f"Could not stop process {pid}: {exc}") from exc
+        if info is None:
+            _discard_pid_file(path)
+            return True
+        if time.monotonic() >= deadline:
+            raise ServiceError(f"Could not stop process {pid}: it is still running")
