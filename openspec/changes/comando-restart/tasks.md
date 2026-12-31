@@ -32,8 +32,8 @@
 
 **Acceptance:** criteria 3, 7 and 8. Design D6, D7, D8.
 
-- [ ] 5.1 RED: identity check, failed check, timeout, and `install-service` waiting.
-- [ ] 5.2 GREEN: `stop_running()` checks identity; `restart` and `install-service` wait.
+- [x] 5.1 RED: identity check, failed check, timeout, and `install-service` waiting.
+- [x] 5.2 GREEN: `stop_running()` checks identity; `restart` and `install-service` wait.
 
 ## 6. Verification on real Windows (depends on 5)
 
