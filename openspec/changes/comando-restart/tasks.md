@@ -39,8 +39,8 @@
 
 **Acceptance:** criteria 8, 9 and 11. Design D7, D11.
 
-- [ ] 6.1 RED: real query with accents, launcher readable by Windows Script Host.
-- [ ] 6.2 GREEN: UTF-8 query and UTF-16 launcher.
+- [x] 6.1 RED: real query with accents, launcher readable by Windows Script Host.
+- [x] 6.2 GREEN: UTF-8 query and UTF-16 launcher.
 
 ## 7. Verification on real Windows (depends on 6)
 

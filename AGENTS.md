@@ -24,11 +24,13 @@ frontend, base de datos ni CI.
   rutas y el middleware `LocalOnlyGuard`), `config.py` (`load_settings()`), `cli.py`
   (argparse), `checks.py` (prueba de clave y puerto para `setup`/`doctor`), `service.py`
   (systemd / launchd / carpeta de Inicio de Windows), `session_manager.py`.
-- En Windows `stop_running()` verifica antes con PowerShell (`Get-CimInstance Win32_Process`)
-  que el PID de `proxy.pid` es de verdad nuestro proxy; `restart` e `install-service` lanzan
-  el lanzador y esperan a que aparezca un `proxy.pid` válido (constantes `WINDOWS_*` en
-  `service.py`; los tests las acortan). En `install-service` la parada va antes de tocar
-  lanzador o registro; en `uninstall-service` el inicio automático se quita primero.
+- En Windows `stop_running()` verifica antes con PowerShell (`Get-CimInstance Win32_Process`
+  con salida UTF-8) que el PID de `proxy.pid` es de verdad nuestro proxy; `restart` e
+  `install-service` lanzan el lanzador y esperan a que aparezca un `proxy.pid` válido
+  (constantes `WINDOWS_*` en `service.py`; los tests las acortan). El `.vbs` se escribe en
+  UTF-16 con BOM (Windows Script Host no lee UTF-8 sin BOM). En `install-service` la parada va
+  antes de tocar lanzador o registro; en `uninstall-service` el inicio automático se quita
+  primero.
 - La versión vive solo en `opencode_nanobrowser_proxy/__init__.py` (`__version__`).
 - Configuración: env vars > `.env` del cwd > `config.env` del usuario
   (`config.config_dir()`, sobreescribible con `OCNB_PROXY_CONFIG_DIR`, que usan los tests).
