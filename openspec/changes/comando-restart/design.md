@@ -12,7 +12,7 @@ before anything is stopped.
 | :--- | :--- | :--- |
 | Linux | `_systemd_unit_path()` | `systemctl --user restart opencode-proxy.service` |
 | macOS | `_launchd_plist_path()` | `launchctl unload <plist>` (result ignored: it may not be loaded), then `launchctl load -w <plist>`; a non-zero load is an error |
-| Windows | `_windows_startup_dir() / WINDOWS_STARTUP_NAME` | `stop_running()` (PID file), then `wscript.exe <vbs>` |
+| Windows | `_windows_startup_dir() / WINDOWS_STARTUP_NAME` | `stop_running()` (PID file, identity checked), `wscript.exe <vbs>`, then wait until the new proxy is listening |
 
 A service that is installed but stopped is started, on every platform.
 
@@ -36,13 +36,65 @@ A service that is installed but stopped is started, on every platform.
   as in `uninstall-service`. If the service is installed and the user also started a proxy by
   hand, that one is stopped and replaced by the service. Accepted.
 - D2b. On Windows a missing or stale PID file is not an error: the launcher is started anyway.
-  `stop_running()` ends the process immediately there, so there is no extra wait.
 - D2c. On Linux/macOS a manual `run` holding the port makes the new service process fail to
   bind; `doctor` and the logs show it. Accepted (see D3).
-- D3. Success means that the service manager accepted the restart, not that the proxy answers.
-  The port cannot be known reliably from the CLI (the service may use another `--config`), so
-  the message points to `doctor` instead of probing.
+- D3. On Linux and macOS success means that the service manager accepted the restart, not that
+  the proxy answers. The port cannot be known reliably from the CLI (the service may use
+  another `--config`), so the message points to `doctor` instead of probing. Windows has no
+  service manager to accept anything: see D6.
 - D4. On Linux, manual equivalents (`systemctl --user restart opencode-proxy`) keep working.
+
+## Windows fixes found on a real PC (2026-12-31)
+
+Running 1.4.0 on Windows showed two defects. Two `restart` in a row lost `proxy.pid`: the
+second one ran before the first proxy had written it, so nothing was stopped; its own process
+overwrote the file, could not bind the port, exited and deleted it. From then on `restart`
+printed success without restarting and `uninstall-service` left the proxy running. Also,
+`stop_running()` killed whatever process had the recorded number, even an unrelated one.
+
+- D5. `run` writes `proxy.pid` only once uvicorn is listening on the port, on every platform.
+  A process that cannot bind never creates, changes or deletes the file of another one. So, a
+  PID file means "this proxy is accepting connections". Implementation: a `uvicorn.Server`
+  subclass whose `startup()` calls the parent and then, if `self.started`, writes the file.
+  The content stays a bare PID, written atomically (temporary file in the same folder and
+  `os.replace`). On shutdown a process deletes the file only if it still holds its own PID;
+  uvicorn also runs the lifespan shutdown after a failed bind, and that must not delete it.
+- D6. On Windows `install-service` and `restart` both call `stop_running()` first and then share
+  one helper: start the launcher and poll every 0.2 s until `proxy.pid` holds a valid number,
+  for up to 20 s (module constants, so tests can shorten them). On timeout: `ServiceError`,
+  exit 1. The launcher file stays installed and the launched process is not killed; it may
+  still finish a slow start. In `install-service`, `stop_running()` runs before any launcher
+  file or registry value is changed, so a failed check changes nothing.
+  `install-service` must wait too, or a `restart` right after it would hit the same race.
+- D7. `stop_running()` (used only on Windows) checks the identity of the process first. It asks
+  Windows for its image name and command line, with
+  `powershell -NoProfile -NonInteractive -Command` and `Get-CimInstance Win32_Process`, hidden
+  window, 15 s timeout, no new dependency. It is our proxy when the image is `python*.exe` and the command
+  line runs `-m opencode_nanobrowser_proxy run`, or a script whose file name is
+  `opencode-proxy` or `opencode-nanobrowser-proxy` (optional `.exe` / `-script.py`) followed by
+  `run`. Arguments may be quoted, as the VBS launcher does. A folder with that name is no match.
+  - Our proxy: stop it, wait until it is gone (same query, up to 5 s), delete the PID file,
+    return True. If it cannot be stopped or does not end: keep the PID file, `ServiceError`.
+    Never probe with `os.kill(pid, 0)`: on Windows it is not a harmless check.
+  - Process gone, or another program: do not touch it, delete the PID file, return False.
+  - The query fails, times out, or finds a `python*.exe` with no readable command line: stop
+    nothing, keep the PID file, raise `ServiceError`.
+  - PID file empty or not a positive number: delete it, return False, without any query.
+- D8. Order in `uninstall-service` on Windows: launcher files and registry value are removed
+  first, then the proxy is stopped, so a failed check exits 1 with automatic startup removed.
+- D9. Accepted limits. Two `restart` at the same time from two terminals: one may time out and
+  exit 1, or see the other's PID file; the file stays correct, so the next `restart` works. A
+  proxy left without PID file by an older version is not found: `restart` now exits 1 after
+  the wait instead of claiming success. Two proxies on different ports with the same
+  configuration folder share one PID file, and only the last one is found. The CLI and the
+  service must see the same `OCNB_PROXY_CONFIG_DIR`.
+- D10. Tests never touch the real machine: a `tests/conftest.py` autouse fixture points HOME,
+  USERPROFILE, APPDATA and XDG_CONFIG_HOME to a temporary folder and makes any real call to
+  `wscript.exe`, `reg`, `systemctl`, `launchctl` or `powershell` fail the test.
+
+Messages: `The proxy did not start within 20 seconds. The port may be in use by another program
+or by an old proxy. Check the log: <log file>` and `Could not check process <pid>, so nothing
+was stopped: <reason>` and `Could not stop process <pid>: <reason>`.
 
 ## Acceptance criteria
 
@@ -54,3 +106,19 @@ A service that is installed but stopped is started, on every platform.
 4. Every platform without launcher file: exit 1, "not installed" message, no process stopped
    or started.
 5. `restart --help` and messages are in English; both READMEs list the command.
+6. A `run` that cannot bind its port leaves an existing `proxy.pid` byte for byte as it was, and
+   creates none if there was none, tested through the real uvicorn startup and shutdown with
+   a really occupied port. A `run` that binds writes its own PID.
+7. Windows: `restart` and `install-service` return 0 only after `proxy.pid` appears; if it never
+   does, exit 1 with the timeout message and the log path.
+8. Windows: a PID that belongs to another program is not killed, the launcher starts and exit
+   is 0. If identity cannot be checked (query error, timeout, no command line) or the kill
+   fails: exit 1, nothing started, PID file kept. An empty or corrupt PID file is discarded.
+   Matching covers quoted and unquoted arguments, the console script with and without `.exe`,
+   and rejects a folder named `opencode-nanobrowser-proxy` and `opencode.exe run`.
+9. The whole suite passes on Windows and Linux without touching the real Startup folder,
+   registry or user configuration. Only the symlink test may be skipped, and only when Windows
+   denies the privilege (WinError 1314).
+10. Real Windows: two `restart` in a row, then a third one: three exits 0, three different PIDs,
+    /health answers, `proxy.pid` names the listening process; `uninstall-service` stops it.
+    `install-service` over a running proxy replaces its process.
