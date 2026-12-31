@@ -43,18 +43,32 @@ def _child_env(cfg_dir):
     return env
 
 
-def _run_command(cfg_dir, port):
+def _launcher(tmp_path):
+    """A tiny script that records its own interpreter PID and then runs the CLI.
+
+    On Windows the venv `python.exe` is a launcher that starts another process,
+    so the PID of the interpreter is not the PID returned by Popen.
+    """
+    script = tmp_path / "launch_proxy.py"
+    script.write_text(
+        "import os\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "from opencode_nanobrowser_proxy.cli import main\n"
+        "sys.exit(main(['run', '--host', '127.0.0.1', '--port', sys.argv[2], "
+        "'--log-level', 'WARNING']))\n",
+        encoding="utf-8",
+    )
+    return script, tmp_path / "expected.pid"
+
+
+def _run_command(script, marker, port):
     return [
         sys.executable,
-        "-m",
-        "opencode_nanobrowser_proxy",
-        "run",
-        "--host",
-        "127.0.0.1",
-        "--port",
+        str(script),
+        str(marker),
         str(port),
-        "--log-level",
-        "WARNING",
     ]
 
 
@@ -98,9 +112,10 @@ def test_failed_bind_leaves_existing_pid_file_byte_for_byte_identical(tmp_path):
         pid_path = cfg_dir / "proxy.pid"
         original = b"424242\n"
         pid_path.write_bytes(original)
+        script, marker = _launcher(tmp_path)
 
         result = subprocess.run(
-            _run_command(cfg_dir, port),
+            _run_command(script, marker, port),
             cwd=str(tmp_path),
             env=_child_env(cfg_dir),
             capture_output=True,
@@ -126,9 +141,10 @@ def test_failed_bind_never_creates_pid_file(tmp_path):
         _write_config(cfg_dir, port)
         pid_path = cfg_dir / "proxy.pid"
         assert not pid_path.exists()
+        script, marker = _launcher(tmp_path)
 
         proc = subprocess.Popen(
-            _run_command(cfg_dir, port),
+            _run_command(script, marker, port),
             cwd=str(tmp_path),
             env=_child_env(cfg_dir),
             stdout=subprocess.DEVNULL,
@@ -172,11 +188,12 @@ def test_pid_file_exists_only_while_listening(tmp_path):
     cfg_dir = tmp_path / "cfg"
     _write_config(cfg_dir, port)
     pid_path = cfg_dir / "proxy.pid"
+    script, marker = _launcher(tmp_path)
     creationflags = (
         subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     )
     proc = subprocess.Popen(
-        _run_command(cfg_dir, port),
+        _run_command(script, marker, port),
         cwd=str(tmp_path),
         env=_child_env(cfg_dir),
         stdout=subprocess.DEVNULL,
@@ -201,7 +218,9 @@ def test_pid_file_exists_only_while_listening(tmp_path):
                 break
             time.sleep(0.001)
         assert saw_file, "proxy.pid was never created"
-        assert pid_path.read_text(encoding="utf-8").strip() == str(proc.pid)
+        expected_pid = marker.read_text(encoding="utf-8").strip()
+        assert expected_pid.isdigit()
+        assert pid_path.read_text(encoding="utf-8").strip() == expected_pid
         assert _accepts_connections(port), "port is not accepting connections"
         _stop_gracefully(proc)
         finished = True
