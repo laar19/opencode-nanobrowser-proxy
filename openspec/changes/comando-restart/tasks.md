@@ -46,4 +46,4 @@
 
 **Acceptance:** criteria 10 and 11.
 
-- [ ] 7.1 Install from the branch commit and run the real sequence.
+- [x] 7.1 Install from the branch commit and run the real sequence.

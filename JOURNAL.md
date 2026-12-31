@@ -27,6 +27,8 @@
 - [x] Comando `opencode-proxy restart` (`comando-restart`, versión 1.4.0), pedido por Deborah: reiniciar no debe exigir matar y volver a iniciar el proceso.
 - [ ] Backlog futuro: rotación del token local desde la UI (fuera de alcance de la fase 2).
 - [ ] Backlog de riesgo aceptado: documentar que `opencode-proxy ui` deja el token en la URL y puede verse en `ps`.
+- [x] Arreglos de Windows de `restart` (`proxy.pid` solo al escuchar, identidad del proceso, espera real, rutas con acentos), probados en Windows 11 real.
+- [ ] Backlog pendiente: probar `restart` 1.4.0 en Linux real.
 
 ## Architecture Decisions & Invariants
 
