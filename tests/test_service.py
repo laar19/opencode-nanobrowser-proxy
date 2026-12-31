@@ -396,7 +396,10 @@ def test_query_process_windows_keeps_accents_with_real_powershell(tmp_path):
     script.write_text(
         "import os, sys, time\n"
         "from pathlib import Path\n"
-        "Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "target = Path(sys.argv[1])\n"
+        "tmp = target.with_suffix('.tmp')\n"
+        "tmp.write_text(str(os.getpid()), encoding='utf-8')\n"
+        "os.replace(str(tmp), str(target))\n"
         "time.sleep(60)\n",
         encoding="utf-8",
     )
@@ -408,12 +411,19 @@ def test_query_process_windows_keeps_accents_with_real_powershell(tmp_path):
     )
     try:
         deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and not marker.exists():
+        pid = None
+        while time.monotonic() < deadline:
             if proc.poll() is not None:
                 pytest.fail("helper process exited early")
+            try:
+                text = marker.read_text(encoding="utf-8").strip()
+            except OSError:
+                text = ""
+            if text.isdigit() and int(text) > 0:
+                pid = int(text)
+                break
             time.sleep(0.01)
-        assert marker.exists(), "helper process did not start"
-        pid = int(marker.read_text(encoding="utf-8").strip())
+        assert pid is not None, "helper process did not start"
         info = service._query_process_windows(pid)
         assert info is not None
         image, command_line = info
@@ -425,11 +435,12 @@ def test_query_process_windows_keeps_accents_with_real_powershell(tmp_path):
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
-        if marker.exists():
-            try:
-                os.kill(int(marker.read_text(encoding="utf-8").strip()), signal.SIGTERM)
-            except (OSError, ValueError):
-                pass
+        try:
+            text = marker.read_text(encoding="utf-8").strip()
+            if text.isdigit():
+                os.kill(int(text), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
 
 
 # ------------------------------------------------------- Windows CLI ----
