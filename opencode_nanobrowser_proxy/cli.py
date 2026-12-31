@@ -1,4 +1,4 @@
-"""Línea de comandos: `opencode-proxy setup | run | install-service | doctor ...`."""
+"""Línea de comandos: `opencode-proxy setup | run | install-service | restart | doctor ...`."""
 
 import argparse
 import getpass
@@ -8,6 +8,7 @@ import os
 import secrets
 import stat
 import sys
+import tempfile
 import unicodedata
 import webbrowser
 from pathlib import Path
@@ -213,36 +214,68 @@ def cmd_run(args) -> int:
         "yes" if settings.proxy_token else "no",
     )
 
-    # Archivo PID para que `uninstall-service` pueda detener el proceso.
-    # Se borra en el apagado de la app (uvicorn vuelve a lanzar la señal al
-    # terminar, así que un `finally` aquí no llegaría a ejecutarse).
+    # Archivo PID para que `uninstall-service` y `restart` encuentren el proceso.
+    # Solo existe mientras este proceso escucha: uvicorn puede apagar la app tras
+    # un bind fallido, así que se borra únicamente si sigue conteniendo nuestro PID.
     pid_path = pid_file()
     my_pid = str(os.getpid())
 
     def remove_pid_file() -> None:
         try:
-            if pid_path.read_text().strip() == my_pid:
+            if pid_path.read_text(encoding="utf-8").strip() == my_pid:
                 pid_path.unlink()
         except OSError:
             pass
 
-    try:
+    def write_pid_file() -> None:
         pid_path.parent.mkdir(parents=True, exist_ok=True)
-        pid_path.write_text(my_pid)
-    except OSError:
-        logger.debug("Could not write %s", pid_path)
-
-    try:
-        uvicorn.run(
-            create_app(settings, on_shutdown=remove_pid_file),
-            host=settings.host,
-            port=settings.port,
-            log_level=settings.log_level.lower(),
-            log_config=None,
-            access_log=True,
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(pid_path.parent), prefix=".proxy.", suffix=".tmp"
         )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fd = -1
+                fh.write(my_pid)
+            os.replace(tmp_name, str(pid_path))
+            tmp_name = None
+        finally:
+            if fd != -1:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+
+    class PidServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            if self.started:
+                try:
+                    write_pid_file()
+                except OSError:
+                    logger.debug("Could not write %s", pid_path)
+
+    config = uvicorn.Config(
+        create_app(settings, on_shutdown=remove_pid_file),
+        host=settings.host,
+        port=settings.port,
+        log_level=settings.log_level.lower(),
+        log_config=None,
+        access_log=True,
+    )
+    server = PidServer(config=config)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
     finally:
         remove_pid_file()
+    if not server.started:
+        return 3
     return 0
 
 
@@ -285,6 +318,17 @@ def cmd_uninstall_service(args) -> int:
 
     try:
         print(service.uninstall())
+    except service.ServiceError as exc:
+        print(f"{FAIL} {exc}")
+        return 1
+    return 0
+
+
+def cmd_restart(args) -> int:
+    from . import service
+
+    try:
+        print(service.restart())
     except service.ServiceError as exc:
         print(f"{FAIL} {exc}")
         return 1
@@ -421,6 +465,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("uninstall-service", help="Remove automatic startup and stop the proxy")
     p.set_defaults(func=cmd_uninstall_service)
+
+    p = sub.add_parser("restart", help="Restart the installed service, e.g. to apply a new port or token")
+    p.set_defaults(func=cmd_restart)
 
     p = sub.add_parser("doctor", parents=[common], help="Check the API key, OpenCode Go connection and port")
     p.add_argument("--offline", action="store_true", help="Do not test the key against OpenCode Go")

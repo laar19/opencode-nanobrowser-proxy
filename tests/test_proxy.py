@@ -299,8 +299,31 @@ def test_systemd_unit_uses_current_python(isolated_config):
     import sys
 
     unit = service.systemd_unit(None)
-    assert sys.executable in unit
-    assert "-m opencode_nanobrowser_proxy run" in unit
+    exec_line = next(
+        line for line in unit.splitlines() if line.startswith("ExecStart=")
+    )
+    command = exec_line[len("ExecStart="):]
+    if command.startswith('"'):
+        chars = []
+        index = 1
+        while index < len(command):
+            ch = command[index]
+            if ch == "\\" and index + 1 < len(command) and command[index + 1] in ('"', "\\"):
+                chars.append(command[index + 1])
+                index += 2
+            elif ch == '"':
+                break
+            else:
+                chars.append(ch)
+                index += 1
+        executable = "".join(chars)
+        rest = command[index + 1:].strip()
+    else:
+        parts = command.split(None, 1)
+        executable = parts[0]
+        rest = parts[1].strip() if len(parts) > 1 else ""
+    assert executable == sys.executable
+    assert rest == "-m opencode_nanobrowser_proxy run"
 
 
 def test_windows_vbs_escapes_paths():

@@ -99,6 +99,7 @@ opencode-proxy doctor
 opencode-proxy run
 # o como servicio de usuario:
 opencode-proxy install-service
+opencode-proxy restart   # para aplicar un puerto o token nuevos
 ```
 
 ### Probar la API

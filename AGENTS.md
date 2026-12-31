@@ -7,7 +7,7 @@ frontend, base de datos ni CI.
 ## Comandos
 
 - `uv run opencode-proxy run` — inicia el proxy en `127.0.0.1:8080`.
-- `uv run opencode-proxy setup` / `doctor` / `install-service` / `uninstall-service` /
+- `uv run opencode-proxy setup` / `doctor` / `install-service` / `uninstall-service` / `restart` /
   `config` — ver `opencode_nanobrowser_proxy/cli.py`.
 - `uv run --extra test pytest` — suite completa. Los tests mockean httpx: no necesitan red
   ni `OPENCODE_API_KEY`. `pytest-asyncio` está en modo `strict`, así que los tests async
@@ -24,6 +24,13 @@ frontend, base de datos ni CI.
   rutas y el middleware `LocalOnlyGuard`), `config.py` (`load_settings()`), `cli.py`
   (argparse), `checks.py` (prueba de clave y puerto para `setup`/`doctor`), `service.py`
   (systemd / launchd / carpeta de Inicio de Windows), `session_manager.py`.
+- En Windows `stop_running()` verifica antes con PowerShell (`Get-CimInstance Win32_Process`
+  con salida UTF-8) que el PID de `proxy.pid` es de verdad nuestro proxy; `restart` e
+  `install-service` lanzan el lanzador y esperan a que aparezca un `proxy.pid` válido
+  (constantes `WINDOWS_*` en `service.py`; los tests las acortan). El `.vbs` se escribe en
+  UTF-16 con BOM (Windows Script Host no lee UTF-8 sin BOM). En `install-service` la parada va
+  antes de tocar lanzador o registro; en `uninstall-service` el inicio automático se quita
+  primero.
 - La versión vive solo en `opencode_nanobrowser_proxy/__init__.py` (`__version__`).
 - Configuración: env vars > `.env` del cwd > `config.env` del usuario
   (`config.config_dir()`, sobreescribible con `OCNB_PROXY_CONFIG_DIR`, que usan los tests).
@@ -46,9 +53,13 @@ frontend, base de datos ni CI.
 - `GET /v1/models/{id}` devuelve un stub estático; es intencional para "Test models".
 - `app.state.http_client` es un `httpx.AsyncClient` por app, cerrado en el `lifespan`;
   los tests lo parchean con `patch.object(app.state.http_client, ...)`.
-- `run` escribe `proxy.pid` en la carpeta de configuración y lo borra en el `lifespan`
-  (uvicorn relanza la señal al terminar, un `finally` no basta). `uninstall-service` lo usa
-  para detener el proceso en Windows.
+- `run` escribe `proxy.pid` en la carpeta de configuración solo cuando uvicorn ya escucha
+  (escritura atómica: temporal en la misma carpeta y `os.replace`), y lo borra al apagarse
+  solo si sigue conteniendo su propio PID. Un arranque que no puede usar el puerto no lo crea
+  ni modifica el de otro proceso. `uninstall-service` y `restart` lo usan para detener el
+  proceso en Windows. Los tests nunca tocan el equipo real: `tests/conftest.py` aísla
+  HOME/USERPROFILE/APPDATA/XDG_CONFIG_HOME y hace fallar `wscript.exe`, `reg`, `systemctl`,
+  `launchctl` y `powershell`.
 - Los servicios ejecutan `sys.executable -m opencode_nanobrowser_proxy run`, es decir, el
   Python del entorno de pipx/uv donde se instaló.
 - Dependencias runtime solo en `pyproject.toml`; tras cambiarlas, `uv lock`.

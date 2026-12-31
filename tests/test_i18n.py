@@ -44,7 +44,7 @@ def test_main_help_is_english(monkeypatch, capsys):
 
 @pytest.mark.parametrize(
     "command",
-    ["setup", "run", "ui", "install-service", "uninstall-service", "doctor", "config"],
+    ["setup", "run", "ui", "install-service", "uninstall-service", "restart", "doctor", "config"],
 )
 def test_subcommand_help_is_english(monkeypatch, capsys, command):
     assert_english(help_output(monkeypatch, capsys, [command, "--help"]))
@@ -192,6 +192,7 @@ def test_nanobrowser_instructions_are_english(tmp_path, monkeypatch):
 
 
 def test_service_messages_are_english(tmp_path, monkeypatch):
+    monkeypatch.setattr(service.sys, "platform", "linux")
     unit = tmp_path / "opencode-proxy.service"
     monkeypatch.setattr(service, "_systemd_unit_path", lambda: unit)
     monkeypatch.setattr(service, "_systemctl", lambda *args: None)
@@ -203,6 +204,34 @@ def test_service_messages_are_english(tmp_path, monkeypatch):
     uninstall_text = service.uninstall()
     assert "systemd service removed." in uninstall_text
     assert_english(uninstall_text)
+
+    # Windows messages, with every external command simulated.
+    class FakeCompleted:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(service.sys, "platform", "win32")
+    monkeypatch.setattr(service.subprocess, "run", lambda *a, **k: FakeCompleted())
+
+    def fake_windows_popen(cmd, **kwargs):
+        pid_path = service.pid_file()
+        pid_path.parent.mkdir(parents=True, exist_ok=True)
+        pid_path.write_text("12345", encoding="utf-8")
+
+    monkeypatch.setattr(service.subprocess, "Popen", fake_windows_popen)
+
+    win_install = service.install()
+    assert "Automatic startup installed at" in win_install
+    assert_english(win_install)
+
+    restart_text = service.restart()
+    assert restart_text.startswith("Proxy service restarted.")
+    assert_english(restart_text)
+
+    win_uninstall = service.uninstall()
+    assert "Automatic startup removed." in win_uninstall
+    assert_english(win_uninstall)
 
 
 TOKEN = "ocnb_test_token"
@@ -505,10 +534,11 @@ def test_readmes_have_english_outputs_and_spanish_note():
         "The key works (model deepseek-v4.1-flash).",
         "Everything looks good.",
         "File:",
-        "OpenCode proxy 1.3.0 at http://127.0.0.1:8080/v1 (local token: yes)",
+        "OpenCode proxy 1.4.0 at http://127.0.0.1:8080/v1 (local token: yes)",
         "systemd user service installed at",
         "and started.",
         "systemd service removed.",
+        "| `opencode-proxy restart` |",
         "Loading configuration...",
         "Saved.",
         "Testing the key...",
@@ -535,8 +565,8 @@ def test_readmes_have_english_outputs_and_spanish_note():
     )
 
 
-def test_version_is_1_3_0():
-    assert opencode_nanobrowser_proxy.__version__ == "1.3.0"
+def test_version_is_1_4_0():
+    assert opencode_nanobrowser_proxy.__version__ == "1.4.0"
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'dynamic = ["version"]' in pyproject
 
