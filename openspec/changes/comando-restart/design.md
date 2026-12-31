@@ -117,7 +117,8 @@ was stopped: <reason>` and `Could not stop process <pid>: <reason>`.
    Matching covers quoted and unquoted arguments, the console script with and without `.exe`,
    and rejects a folder named `opencode-nanobrowser-proxy` and `opencode.exe run`.
 9. The whole suite passes on Windows and Linux without touching the real Startup folder,
-   registry or user configuration. Only the symlink test may be skipped, and only when Windows
+   registry or user configuration. On Windows only two tests may be skipped: the POSIX file
+   mode one, and the symlink one, only when Windows
    denies the privilege (WinError 1314).
 10. Real Windows: two `restart` in a row, then a third one: three exits 0, three different PIDs,
     /health answers, `proxy.pid` names the listening process; `uninstall-service` stops it.
