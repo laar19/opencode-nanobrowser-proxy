@@ -1,6 +1,11 @@
 """`opencode-proxy restart`: restarts the service created by `install-service`."""
 
+import json
+import os
+import signal
 import subprocess
+import time
+import types
 
 import pytest
 
@@ -38,6 +43,499 @@ def write_launcher(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("launcher", encoding="utf-8")
     return path
+
+
+# ------------------------------------------------------------ Windows ----
+
+
+def _ok_query(name, command_line):
+    return subprocess.CompletedProcess(
+        ["powershell"],
+        0,
+        stdout=json.dumps({"Name": name, "CommandLine": command_line}),
+        stderr="",
+    )
+
+
+def _gone():
+    return subprocess.CompletedProcess(["powershell"], 0, stdout="", stderr="")
+
+
+def _sequence_runner(win, *responses):
+    """Answer each PowerShell query with the next response (the last repeats)."""
+    queue = list(responses)
+
+    def handler(cmd, kwargs):
+        item = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    win.query_handler = handler
+
+
+def _patch_popen(monkeypatch, pid_to_write=None, events=None):
+    popens = []
+
+    def fake_popen(cmd, **kwargs):
+        popens.append(list(cmd))
+        if events is not None:
+            events.append(list(cmd))
+        if pid_to_write is not None:
+            path = service.pid_file()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(str(pid_to_write), encoding="utf-8")
+        return types.SimpleNamespace(pid=999)
+
+    monkeypatch.setattr(service.subprocess, "Popen", fake_popen)
+    return popens
+
+
+@pytest.fixture
+def win(tmp_path, monkeypatch):
+    """Windows platform, isolated folders and shortened wait constants."""
+    monkeypatch.setenv("OCNB_PROXY_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    use_platform(monkeypatch, "win32")
+    constants = {
+        "WINDOWS_START_TIMEOUT": 0.05,
+        "WINDOWS_STOP_TIMEOUT": 0.05,
+        "WINDOWS_POLL_INTERVAL": 0.005,
+        "WINDOWS_QUERY_TIMEOUT": 0.5,
+    }
+    for name, value in constants.items():
+        monkeypatch.setattr(service, name, value, raising=False)
+    state = types.SimpleNamespace(
+        query_handler=None,
+        query_calls=0,
+        run_commands=[],
+        run_kwargs=[],
+    )
+
+    def fake_run(cmd, *args, **kwargs):
+        state.run_commands.append(list(cmd))
+        state.run_kwargs.append(kwargs)
+        name = str(cmd[0]).lower() if cmd else ""
+        if name in ("powershell", "powershell.exe"):
+            state.query_calls += 1
+            if state.query_handler is not None:
+                return state.query_handler(cmd, kwargs)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(service.subprocess, "run", fake_run)
+    state.constants = constants
+    return state
+
+
+def _write_pid_file(text):
+    path = service.pid_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _assert_query_command(win, index=0):
+    cmd = win.run_commands[index]
+    kwargs = win.run_kwargs[index]
+    assert str(cmd[0]).lower() in ("powershell", "powershell.exe")
+    assert "-NoProfile" in cmd
+    assert "-NonInteractive" in cmd
+    assert "-Command" in cmd
+    assert "Get-CimInstance Win32_Process" in " ".join(cmd)
+    assert kwargs.get("capture_output") is True
+    assert kwargs.get("text") is True
+    assert kwargs.get("timeout") == win.constants["WINDOWS_QUERY_TIMEOUT"]
+    if os.name == "nt":
+        assert kwargs.get("creationflags", 0) & subprocess.CREATE_NO_WINDOW
+
+
+OUR_PROXIES = [
+    (
+        "pythonw.exe",
+        '"C:\\Users\\me\\uv\\pythonw.exe"  "-m" "opencode_nanobrowser_proxy" "run" '
+        '"--log-file" "C:\\Users\\me\\AppData\\Roaming\\opencode-nanobrowser-proxy\\proxy.log"',
+    ),
+    (
+        "python.exe",
+        "python.exe -m opencode_nanobrowser_proxy run --port 8090 --config C:\\cfg\\config.env",
+    ),
+    (
+        "opencode-proxy.exe",
+        '"C:\\Users\\me\\.local\\bin\\opencode-proxy.exe" "run" "--config" "C:\\cfg\\config.env"',
+    ),
+    (
+        "opencode-nanobrowser-proxy.exe",
+        "C:\\Users\\me\\.local\\bin\\opencode-nanobrowser-proxy.exe run --config C:\\cfg\\config.env",
+    ),
+    (
+        "opencode-proxy",
+        "opencode-proxy run --config C:\\cfg\\config.env",
+    ),
+    (
+        "python.exe",
+        'python.exe "C:\\proj\\opencode-nanobrowser-proxy-script.py" run',
+    ),
+]
+
+NOT_OUR_PROXIES = [
+    ("PING.EXE", "PING.EXE -n 600 127.0.0.1"),
+    (
+        "python.exe",
+        "python.exe -m pytest C:\\work\\opencode-nanobrowser-proxy\\tests\\test_service.py",
+    ),
+    ("opencode.exe", '"C:\\bin\\opencode.exe" run'),
+    ("python.exe", "python -m opencode_nanobrowser_proxy doctor"),
+    (
+        "python.exe",
+        '"C:\\work\\opencode-nanobrowser-proxy\\python.exe" -m pytest',
+    ),
+]
+
+
+@pytest.mark.parametrize("image,command_line", OUR_PROXIES)
+def test_stop_running_recognises_our_proxy(win, monkeypatch, image, command_line):
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(win, _ok_query(image, command_line), _gone())
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    assert service.stop_running() is True
+
+    assert kills == [(4321, signal.SIGTERM)]
+    assert not pid_path.exists()
+    assert win.query_calls >= 2
+    _assert_query_command(win)
+
+
+@pytest.mark.parametrize("image,command_line", NOT_OUR_PROXIES)
+def test_stop_running_leaves_other_programs_alone(win, monkeypatch, image, command_line):
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(win, _ok_query(image, command_line))
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    assert service.stop_running() is False
+
+    assert kills == []
+    assert not pid_path.exists()
+    assert win.query_calls == 1
+
+
+def test_stop_running_discards_pid_file_when_process_is_gone(win, monkeypatch):
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(win, _gone())
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    assert service.stop_running() is False
+    assert kills == []
+    assert not pid_path.exists()
+    assert win.query_calls == 1
+
+
+@pytest.mark.parametrize(
+    "response,detail",
+    [
+        (
+            subprocess.CompletedProcess(["powershell"], 1, stdout="", stderr="boom"),
+            "boom",
+        ),
+        (subprocess.TimeoutExpired(["powershell"], 15), "timed out"),
+        (OSError("powershell not found"), "powershell not found"),
+        (
+            subprocess.CompletedProcess(["powershell"], 0, stdout="not json", stderr=""),
+            "invalid",
+        ),
+    ],
+)
+def test_stop_running_error_when_process_cannot_be_checked(
+    win, monkeypatch, response, detail
+):
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(win, response)
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    with pytest.raises(service.ServiceError) as excinfo:
+        service.stop_running()
+
+    message = str(excinfo.value)
+    assert message.startswith(
+        "Could not check process 4321, so nothing was stopped: "
+    )
+    assert detail in message
+    assert kills == []
+    assert pid_path.read_text(encoding="utf-8") == "4321"
+    assert win.query_calls == 1
+
+
+@pytest.mark.parametrize("command_line", [None, "", "   "])
+def test_stop_running_error_when_python_has_no_readable_command_line(
+    win, monkeypatch, command_line
+):
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(win, _ok_query("pythonw.exe", command_line))
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    with pytest.raises(service.ServiceError) as excinfo:
+        service.stop_running()
+
+    assert str(excinfo.value).startswith(
+        "Could not check process 4321, so nothing was stopped: "
+    )
+    assert kills == []
+    assert pid_path.read_text(encoding="utf-8") == "4321"
+
+
+def test_stop_running_keeps_pid_file_when_kill_fails(win, monkeypatch):
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(
+        win, _ok_query("python.exe", "python.exe -m opencode_nanobrowser_proxy run")
+    )
+
+    def failing_kill(pid, sig):
+        raise OSError("access denied")
+
+    monkeypatch.setattr(service.os, "kill", failing_kill)
+
+    with pytest.raises(service.ServiceError) as excinfo:
+        service.stop_running()
+
+    message = str(excinfo.value)
+    assert message.startswith("Could not stop process 4321: ")
+    assert "access denied" in message
+    assert pid_path.read_text(encoding="utf-8") == "4321"
+    assert win.query_calls == 1
+
+
+def test_stop_running_error_when_process_does_not_exit(win, monkeypatch):
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(
+        win, _ok_query("python.exe", "python.exe -m opencode_nanobrowser_proxy run")
+    )
+    monkeypatch.setattr(service.os, "kill", lambda pid, sig: None)
+
+    with pytest.raises(service.ServiceError) as excinfo:
+        service.stop_running()
+
+    assert str(excinfo.value).startswith("Could not stop process 4321: ")
+    assert pid_path.read_text(encoding="utf-8") == "4321"
+    assert win.query_calls >= 2
+
+
+def test_stop_running_waits_at_poll_interval_until_process_is_gone(win, monkeypatch):
+    _write_pid_file("4321")
+    _sequence_runner(
+        win,
+        _ok_query("python.exe", "python.exe -m opencode_nanobrowser_proxy run"),
+        _ok_query("python.exe", "python.exe -m opencode_nanobrowser_proxy run"),
+        _gone(),
+    )
+    sleeps = []
+    monkeypatch.setattr(time, "sleep", lambda delay: sleeps.append(delay))
+    monkeypatch.setattr(service.os, "kill", lambda pid, sig: None)
+
+    assert service.stop_running() is True
+    assert sleeps == [win.constants["WINDOWS_POLL_INTERVAL"], win.constants["WINDOWS_POLL_INTERVAL"]]
+    assert win.query_calls == 3
+
+
+@pytest.mark.parametrize("content", ["", "abc", "-5", "0", "12.5"])
+def test_stop_running_discards_invalid_pid_file_without_query(win, monkeypatch, content):
+    pid_path = _write_pid_file(content)
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    assert service.stop_running() is False
+    assert not pid_path.exists()
+    assert kills == []
+    assert win.query_calls == 0
+
+
+def test_stop_running_without_pid_file_does_nothing(win, monkeypatch):
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    assert service.stop_running() is False
+    assert kills == []
+    assert win.query_calls == 0
+
+
+# ------------------------------------------------------- Windows CLI ----
+
+
+def test_restart_windows_waits_until_pid_file_has_a_valid_number(win, monkeypatch, capsys):
+    vbs = write_launcher(
+        service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME
+    )
+    popens = _patch_popen(monkeypatch)
+    sleeps = []
+
+    def fake_sleep(delay):
+        sleeps.append(delay)
+        if len(sleeps) == 2:
+            _write_pid_file("777")
+
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+
+    assert cli.main(["restart"]) == 0
+
+    assert popens == [["wscript.exe", str(vbs)]]
+    assert sleeps == [
+        win.constants["WINDOWS_POLL_INTERVAL"],
+        win.constants["WINDOWS_POLL_INTERVAL"],
+    ]
+    assert "Proxy service restarted." in capsys.readouterr().out
+
+
+def test_restart_windows_times_out_when_no_pid_appears(win, monkeypatch, capsys):
+    vbs = write_launcher(service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME)
+    popens = _patch_popen(monkeypatch)
+    monkeypatch.setattr(time, "sleep", lambda delay: None)
+
+    assert cli.main(["restart"]) == 1
+
+    out = capsys.readouterr().out
+    assert "The proxy did not start within" in out
+    assert str(service.log_file()) in out
+    assert popens == [["wscript.exe", str(vbs)]]
+    assert vbs.exists()
+
+
+def test_restart_windows_times_out_when_pid_file_is_invalid(win, monkeypatch, capsys):
+    write_launcher(service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME)
+    _patch_popen(monkeypatch, pid_to_write="not-a-pid")
+    monkeypatch.setattr(time, "sleep", lambda delay: None)
+
+    assert cli.main(["restart"]) == 1
+
+    out = capsys.readouterr().out
+    assert "The proxy did not start within" in out
+    assert str(service.log_file()) in out
+
+
+def test_restart_windows_does_not_launch_when_identity_check_fails(
+    win, monkeypatch, capsys
+):
+    vbs = write_launcher(service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME)
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(
+        win, subprocess.CompletedProcess(["powershell"], 1, stdout="", stderr="boom")
+    )
+    popens = _patch_popen(monkeypatch)
+    monkeypatch.setattr(service.os, "kill", lambda pid, sig: None)
+
+    assert cli.main(["restart"]) == 1
+
+    out = capsys.readouterr().out
+    assert "[x] Could not check process 4321, so nothing was stopped: " in out
+    assert "boom" in out
+    assert popens == []
+    assert vbs.exists()
+    assert pid_path.read_text(encoding="utf-8") == "4321"
+
+
+def test_install_service_windows_waits_for_pid_file(win, monkeypatch, capsys):
+    popens = _patch_popen(monkeypatch, pid_to_write="888")
+
+    assert cli.main(["install-service"]) == 0
+
+    vbs = service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME
+    assert vbs.exists()
+    assert popens == [["wscript.exe", str(vbs)]]
+    out = capsys.readouterr().out
+    assert "Automatic startup installed at" in out
+    assert str(vbs) in out
+
+
+def test_install_service_windows_aborts_before_any_change_when_check_fails(
+    win, monkeypatch, capsys
+):
+    startup = service._windows_startup_dir()
+    legacy = write_launcher(startup / service.LEGACY_WINDOWS_STARTUP_NAME)
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(
+        win,
+        subprocess.CompletedProcess(["powershell"], 1, stdout="", stderr="denied"),
+    )
+    popens = _patch_popen(monkeypatch)
+    kills = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: kills.append((pid, sig))
+    )
+
+    assert cli.main(["install-service"]) == 1
+
+    out = capsys.readouterr().out
+    assert "[x] Could not check process 4321, so nothing was stopped: " in out
+    assert "denied" in out
+    assert kills == []
+    assert legacy.exists()
+    assert not (startup / service.WINDOWS_STARTUP_NAME).exists()
+    reg_calls = [cmd for cmd in win.run_commands if cmd and cmd[0] == "reg"]
+    assert reg_calls == []
+    assert popens == []
+    assert pid_path.read_text(encoding="utf-8") == "4321"
+
+
+def test_install_service_windows_timeout_keeps_launcher_and_reports_log(
+    win, monkeypatch, capsys
+):
+    popens = _patch_popen(monkeypatch)
+    monkeypatch.setattr(time, "sleep", lambda delay: None)
+
+    assert cli.main(["install-service"]) == 1
+
+    vbs = service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME
+    out = capsys.readouterr().out
+    assert "The proxy did not start within" in out
+    assert str(service.log_file()) in out
+    assert vbs.exists()
+    assert popens == [["wscript.exe", str(vbs)]]
+
+
+def test_uninstall_service_windows_keeps_startup_removed_when_check_fails(
+    win, monkeypatch, capsys
+):
+    startup = service._windows_startup_dir()
+    vbs = write_launcher(startup / service.WINDOWS_STARTUP_NAME)
+    legacy = write_launcher(startup / service.LEGACY_WINDOWS_STARTUP_NAME)
+    pid_path = _write_pid_file("4321")
+    _sequence_runner(
+        win,
+        subprocess.CompletedProcess(["powershell"], 1, stdout="", stderr="query broke"),
+    )
+    monkeypatch.setattr(service.os, "kill", lambda pid, sig: None)
+
+    assert cli.main(["uninstall-service"]) == 1
+
+    out = capsys.readouterr().out
+    assert "[x] Could not check process 4321, so nothing was stopped: " in out
+    assert "query broke" in out
+    assert not vbs.exists()
+    assert not legacy.exists()
+    reg_calls = [cmd for cmd in win.run_commands if cmd and cmd[0] == "reg"]
+    assert len(reg_calls) == 1
+    assert pid_path.read_text(encoding="utf-8") == "4321"
+
+
+# ------------------------------------------------------------- Linux ----
 
 
 def test_restart_linux_restarts_the_unit(commands, monkeypatch, capsys):
@@ -97,28 +595,48 @@ def test_restart_macos_reports_load_failure(commands, monkeypatch, capsys):
     assert "launchctl load failed: bad plist" in capsys.readouterr().out
 
 
-def test_restart_windows_stops_old_process_before_launching(commands, monkeypatch):
-    use_platform(monkeypatch, "win32")
+# -------------------------------------------- Old Windows contract ----
+
+
+def test_restart_windows_stops_old_process_before_launching(win, monkeypatch):
     vbs = write_launcher(service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME)
-    write_launcher(service.pid_file()).write_text("4321")
-    monkeypatch.setattr(service.os, "kill", lambda pid, sig: commands.calls.append(["kill", pid]))
+    _write_pid_file("4321")
+    _sequence_runner(
+        win,
+        _ok_query(
+            "pythonw.exe",
+            '"C:\\uv\\pythonw.exe" "-m" "opencode_nanobrowser_proxy" "run"',
+        ),
+        _gone(),
+    )
+    events = []
+    monkeypatch.setattr(
+        service.os, "kill", lambda pid, sig: events.append(["kill", pid])
+    )
+
+    def fake_popen(cmd, **kwargs):
+        events.append(list(cmd))
+        _write_pid_file("4322")
+
+    monkeypatch.setattr(service.subprocess, "Popen", fake_popen)
 
     assert cli.main(["restart"]) == 0
 
-    assert commands.calls == [["kill", 4321], ["wscript.exe", str(vbs)]]
+    assert events == [["kill", 4321], ["wscript.exe", str(vbs)]]
+    assert service.pid_file().read_text(encoding="utf-8") == "4322"
 
 
-def test_restart_windows_starts_a_stopped_service(commands, monkeypatch):
-    use_platform(monkeypatch, "win32")
+def test_restart_windows_starts_a_stopped_service(win, monkeypatch):
     vbs = write_launcher(service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME)
+    popens = _patch_popen(monkeypatch, pid_to_write="555")
 
     assert cli.main(["restart"]) == 0
 
-    assert commands.calls == [["wscript.exe", str(vbs)]]
+    assert popens == [["wscript.exe", str(vbs)]]
+    assert service.pid_file().read_text(encoding="utf-8").strip() == "555"
 
 
-def test_restart_windows_reports_launcher_failure(commands, monkeypatch, capsys):
-    use_platform(monkeypatch, "win32")
+def test_restart_windows_reports_launcher_failure(win, monkeypatch, capsys):
     write_launcher(service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME)
 
     def broken_popen(cmd, **kwargs):

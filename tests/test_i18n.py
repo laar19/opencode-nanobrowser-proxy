@@ -213,7 +213,13 @@ def test_service_messages_are_english(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service.sys, "platform", "win32")
     monkeypatch.setattr(service.subprocess, "run", lambda *a, **k: FakeCompleted())
-    monkeypatch.setattr(service.subprocess, "Popen", lambda cmd, **k: None)
+
+    def fake_windows_popen(cmd, **kwargs):
+        pid_path = service.pid_file()
+        pid_path.parent.mkdir(parents=True, exist_ok=True)
+        pid_path.write_text("12345", encoding="utf-8")
+
+    monkeypatch.setattr(service.subprocess, "Popen", fake_windows_popen)
 
     win_install = service.install()
     assert "Automatic startup installed at" in win_install
