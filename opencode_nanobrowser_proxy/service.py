@@ -296,7 +296,9 @@ def _install_windows(config_path: Optional[Path]) -> str:
     startup.mkdir(parents=True, exist_ok=True)
     config_dir().mkdir(parents=True, exist_ok=True)
     vbs = startup / WINDOWS_STARTUP_NAME
-    vbs.write_text(windows_vbs(config_path), encoding="utf-8")
+    # Windows Script Host reads files without BOM in the ANSI code page, so UTF-8
+    # breaks paths with accents; UTF-16 with BOM is read correctly.
+    vbs.write_text(windows_vbs(config_path), encoding="utf-16")
     _start_launcher_windows(vbs)
     return (
         f"Automatic startup installed at {vbs} and proxy started in the background.\n"
@@ -374,6 +376,8 @@ def _is_our_proxy(image: Optional[str], command_line: Optional[str]) -> bool:
 def _query_process_windows(pid: int) -> Optional[tuple]:
     """Returns (image_name, command_line) or None if the process is gone."""
     script = (
+        "$ErrorActionPreference = 'Stop'; "
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
         "$p = Get-CimInstance Win32_Process -Filter \"ProcessId=%d\"; "
         "if ($p) { [pscustomobject]@{ Name = $p.Name; CommandLine = $p.CommandLine } "
         "| ConvertTo-Json -Compress }"
@@ -384,6 +388,8 @@ def _query_process_windows(pid: int) -> Optional[tuple]:
             command,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=WINDOWS_QUERY_TIMEOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -394,7 +400,7 @@ def _query_process_windows(pid: int) -> Optional[tuple]:
     if result.returncode != 0:
         detail = (result.stderr or "").strip() or f"exit code {result.returncode}"
         raise ServiceError(detail)
-    output = (result.stdout or "").strip()
+    output = (result.stdout or "").lstrip("\ufeff").strip()
     if not output:
         return None
     try:
