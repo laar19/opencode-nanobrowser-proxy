@@ -192,6 +192,7 @@ def test_nanobrowser_instructions_are_english(tmp_path, monkeypatch):
 
 
 def test_service_messages_are_english(tmp_path, monkeypatch):
+    monkeypatch.setattr(service.sys, "platform", "linux")
     unit = tmp_path / "opencode-proxy.service"
     monkeypatch.setattr(service, "_systemd_unit_path", lambda: unit)
     monkeypatch.setattr(service, "_systemctl", lambda *args: None)
@@ -203,6 +204,28 @@ def test_service_messages_are_english(tmp_path, monkeypatch):
     uninstall_text = service.uninstall()
     assert "systemd service removed." in uninstall_text
     assert_english(uninstall_text)
+
+    # Windows messages, with every external command simulated.
+    class FakeCompleted:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(service.sys, "platform", "win32")
+    monkeypatch.setattr(service.subprocess, "run", lambda *a, **k: FakeCompleted())
+    monkeypatch.setattr(service.subprocess, "Popen", lambda cmd, **k: None)
+
+    win_install = service.install()
+    assert "Automatic startup installed at" in win_install
+    assert_english(win_install)
+
+    restart_text = service.restart()
+    assert restart_text.startswith("Proxy service restarted.")
+    assert_english(restart_text)
+
+    win_uninstall = service.uninstall()
+    assert "Automatic startup removed." in win_uninstall
+    assert_english(win_uninstall)
 
 
 TOKEN = "ocnb_test_token"

@@ -252,7 +252,15 @@ def test_post_config_follows_symlink(tmp_path, monkeypatch):
         target,
         {"OPENCODE_API_KEY": KEY, "PROXY_TOKEN": TOKEN, "PROXY_PORT": "8080"},
     )
-    link.symlink_to(target.name)
+    try:
+        link.symlink_to(target.name)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip(
+                "Creating symlinks needs a Windows privilege this account lacks "
+                "(WinError 1314)"
+            )
+        raise
 
     monkeypatch.setenv("OCNB_PROXY_CONFIG_DIR", str(cfg_dir))
     monkeypatch.chdir(tmp_path)
