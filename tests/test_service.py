@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 import types
 
@@ -145,9 +146,16 @@ def _assert_query_command(win, index=0):
     assert "Get-CimInstance Win32_Process" in " ".join(cmd)
     assert kwargs.get("capture_output") is True
     assert kwargs.get("text") is True
+    assert kwargs.get("encoding", "").lower().replace("_", "-") == "utf-8"
+    assert kwargs.get("errors") == "replace"
     assert kwargs.get("timeout") == win.constants["WINDOWS_QUERY_TIMEOUT"]
     if os.name == "nt":
         assert kwargs.get("creationflags", 0) & subprocess.CREATE_NO_WINDOW
+    script = " ".join(cmd)
+    assert "[Console]::OutputEncoding" in script
+    assert "UTF8" in script.upper()
+    assert "ErrorActionPreference" in script
+    assert "Stop" in script
 
 
 OUR_PROXIES = [
@@ -377,6 +385,53 @@ def test_stop_running_without_pid_file_does_nothing(win, monkeypatch):
     assert win.query_calls == 0
 
 
+ACCENTED_ARG = r"C:\Users\José Müller\ñ Á"
+
+
+@pytest.mark.real_powershell
+@pytest.mark.skipif(sys.platform != "win32", reason="real PowerShell query is Windows-only")
+def test_query_process_windows_keeps_accents_with_real_powershell(tmp_path):
+    python = getattr(sys, "_base_executable", None) or sys.executable
+    script = tmp_path / "sleep_with_accent.py"
+    script.write_text(
+        "import os, sys, time\n"
+        "from pathlib import Path\n"
+        "Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    marker = tmp_path / "child.pid"
+    proc = subprocess.Popen(
+        [python, str(script), str(marker), ACCENTED_ARG],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not marker.exists():
+            if proc.poll() is not None:
+                pytest.fail("helper process exited early")
+            time.sleep(0.01)
+        assert marker.exists(), "helper process did not start"
+        pid = int(marker.read_text(encoding="utf-8").strip())
+        info = service._query_process_windows(pid)
+        assert info is not None
+        image, command_line = info
+        assert image.lower().startswith("python")
+        assert ACCENTED_ARG in command_line
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        if marker.exists():
+            try:
+                os.kill(int(marker.read_text(encoding="utf-8").strip()), signal.SIGTERM)
+            except (OSError, ValueError):
+                pass
+
+
 # ------------------------------------------------------- Windows CLI ----
 
 
@@ -449,6 +504,23 @@ def test_restart_windows_does_not_launch_when_identity_check_fails(
     assert popens == []
     assert vbs.exists()
     assert pid_path.read_text(encoding="utf-8") == "4321"
+
+
+def test_install_service_windows_writes_vbs_as_utf16_with_accented_path(
+    win, monkeypatch, capsys, tmp_path
+):
+    accented_dir = tmp_path / "José Müller ñ Á"
+    accented_dir.mkdir()
+    monkeypatch.setenv("OCNB_PROXY_CONFIG_DIR", str(accented_dir))
+    _patch_popen(monkeypatch, pid_to_write="888")
+
+    assert cli.main(["install-service"]) == 0
+
+    vbs = service._windows_startup_dir() / service.WINDOWS_STARTUP_NAME
+    raw = vbs.read_bytes()
+    assert raw.startswith(b"\xff\xfe"), "VBS must start with the UTF-16 LE BOM"
+    text = raw.decode("utf-16")
+    assert str(accented_dir) in text
 
 
 def test_install_service_windows_waits_for_pid_file(win, monkeypatch, capsys):

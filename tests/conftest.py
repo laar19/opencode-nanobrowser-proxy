@@ -9,6 +9,13 @@ import pytest
 BLOCKED_COMMANDS = {"wscript", "reg", "systemctl", "launchctl", "powershell"}
 
 
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "real_powershell: test may run the real powershell command (only PowerShell is allowed)",
+    )
+
+
 def _command_name(cmd):
     if isinstance(cmd, bytes):
         cmd = cmd.decode("utf-8", "replace")
@@ -31,7 +38,7 @@ def _command_name(cmd):
 
 
 @pytest.fixture(autouse=True)
-def _isolated_machine(tmp_path, monkeypatch):
+def _isolated_machine(tmp_path, monkeypatch, request):
     """Point every user folder to a temporary directory and block real commands."""
     home = tmp_path / "home"
     appdata = tmp_path / "appdata"
@@ -42,12 +49,17 @@ def _isolated_machine(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("APPDATA", str(appdata))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    real_powershell_allowed = (
+        request.node.get_closest_marker("real_powershell") is not None
+    )
 
     real_popen = subprocess.Popen
 
     def guarded_popen(args, *call_args, **kwargs):
         name = _command_name(args)
         if name in BLOCKED_COMMANDS:
+            if name == "powershell" and real_powershell_allowed:
+                return real_popen(args, *call_args, **kwargs)
             # pytest.fail raises a BaseException, so production code cannot swallow it.
             pytest.fail(
                 "Test tried to run a real external command (%s): %r"
