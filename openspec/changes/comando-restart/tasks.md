@@ -35,8 +35,15 @@
 - [x] 5.1 RED: identity check, failed check, timeout, and `install-service` waiting.
 - [x] 5.2 GREEN: `stop_running()` checks identity; `restart` and `install-service` wait.
 
-## 6. Verification on real Windows (depends on 5)
+## 6. Paths with accents on Windows (depends on 5)
 
-**Acceptance:** criterion 10.
+**Acceptance:** criteria 8, 9 and 11. Design D7, D11.
 
-- [ ] 6.1 Install from the branch commit and run the real sequence.
+- [ ] 6.1 RED: real query with accents, launcher readable by Windows Script Host.
+- [ ] 6.2 GREEN: UTF-8 query and UTF-16 launcher.
+
+## 7. Verification on real Windows (depends on 6)
+
+**Acceptance:** criteria 10 and 11.
+
+- [ ] 7.1 Install from the branch commit and run the real sequence.

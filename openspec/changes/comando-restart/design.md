@@ -80,6 +80,10 @@ printed success without restarting and `uninstall-service` left the proxy runnin
   - The query fails, times out, or finds a `python*.exe` with no readable command line: stop
     nothing, keep the PID file, raise `ServiceError`.
   - PID file empty or not a positive number: delete it, return False, without any query.
+  - The answer is read as UTF-8 and PowerShell is told to write UTF-8
+    (`[Console]::OutputEncoding`), with `$ErrorActionPreference = 'Stop'`. With the default
+    code pages, a path such as `C:\Users\José Müller` made Python lose the whole answer and
+    take the proxy for a finished process. Undecodable bytes never raise.
 - D8. Order in `uninstall-service` on Windows: launcher files and registry value are removed
   first, then the proxy is stopped, so a failed check exits 1 with automatic startup removed.
 - D9. Accepted limits. Two `restart` at the same time from two terminals: one may time out and
@@ -91,6 +95,8 @@ printed success without restarting and `uninstall-service` left the proxy runnin
 - D10. Tests never touch the real machine: a `tests/conftest.py` autouse fixture points HOME,
   USERPROFILE, APPDATA and XDG_CONFIG_HOME to a temporary folder and makes any real call to
   `wscript.exe`, `reg`, `systemctl`, `launchctl` or `powershell` fail the test.
+- D11. The VBS launcher is written in UTF-16 with BOM. Windows Script Host reads a file without
+  BOM in the ANSI code page, so UTF-8 broke paths with accents.
 
 Messages: `The proxy did not start within 20 seconds. The port may be in use by another program
 or by an old proxy. Check the log: <log file>` and `Could not check process <pid>, so nothing
@@ -120,6 +126,10 @@ was stopped: <reason>` and `Could not stop process <pid>: <reason>`.
    registry or user configuration. On Windows only two tests may be skipped: the POSIX file
    mode one, and the symlink one, only when Windows
    denies the privilege (WinError 1314).
+   The real query also works when the command line has accents (tested on Windows with a real
+   `powershell` and a harmless Python process; skipped elsewhere).
 10. Real Windows: two `restart` in a row, then a third one: three exits 0, three different PIDs,
     /health answers, `proxy.pid` names the listening process; `uninstall-service` stops it.
     `install-service` over a running proxy replaces its process.
+11. Real Windows: `install-service --config` with a folder that has spaces and accents starts the
+    proxy, and `restart` and `uninstall-service` stop it.
