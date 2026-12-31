@@ -46,9 +46,13 @@ frontend, base de datos ni CI.
 - `GET /v1/models/{id}` devuelve un stub estático; es intencional para "Test models".
 - `app.state.http_client` es un `httpx.AsyncClient` por app, cerrado en el `lifespan`;
   los tests lo parchean con `patch.object(app.state.http_client, ...)`.
-- `run` escribe `proxy.pid` en la carpeta de configuración y lo borra en el `lifespan`
-  (uvicorn relanza la señal al terminar, un `finally` no basta). `uninstall-service` lo usa
-  para detener el proceso en Windows.
+- `run` escribe `proxy.pid` en la carpeta de configuración solo cuando uvicorn ya escucha
+  (escritura atómica: temporal en la misma carpeta y `os.replace`), y lo borra al apagarse
+  solo si sigue conteniendo su propio PID. Un arranque que no puede usar el puerto no lo crea
+  ni modifica el de otro proceso. `uninstall-service` y `restart` lo usan para detener el
+  proceso en Windows. Los tests nunca tocan el equipo real: `tests/conftest.py` aísla
+  HOME/USERPROFILE/APPDATA/XDG_CONFIG_HOME y hace fallar `wscript.exe`, `reg`, `systemctl`,
+  `launchctl` y `powershell`.
 - Los servicios ejecutan `sys.executable -m opencode_nanobrowser_proxy run`, es decir, el
   Python del entorno de pipx/uv donde se instaló.
 - Dependencias runtime solo en `pyproject.toml`; tras cambiarlas, `uv lock`.

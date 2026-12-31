@@ -25,8 +25,8 @@
 
 **Acceptance:** criteria 6 and 9. Design D5, D10.
 
-- [ ] 4.1 RED: `conftest.py` guard, tests portable to Windows, failing tests for the PID file.
-- [ ] 4.2 GREEN: `run` writes `proxy.pid` once it is listening.
+- [x] 4.1 RED: `conftest.py` guard, tests portable to Windows, failing tests for the PID file.
+- [x] 4.2 GREEN: `run` writes `proxy.pid` once it is listening.
 
 ## 5. Safe stop and real wait on Windows (depends on 4)
 
